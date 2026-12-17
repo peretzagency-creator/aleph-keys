@@ -44,7 +44,8 @@ if [ "${1:-}" = "--dmg" ]; then
   cp tools/INSTALL_RU.txt "$S/Как установить.txt"
   rm -f "dist/AlephKeys-$V.dmg"
   hdiutil create -volname "$NAME" -srcfolder "$S" -format UDZO -o "dist/AlephKeys-$V.dmg" >/dev/null
-  if security find-certificate -c "$ID" >/dev/null 2>&1; then codesign --force --sign "$ID" "dist/AlephKeys-$V.dmg"; fi
+  # the DMG stays unsigned: a disk image signed by a local identity is rejected by Gatekeeper before it even opens,
+  # an unsigned one mounts and only the app asks once. Sign it only with a Developer ID and notarization.
   rm -rf "$S"
   echo "dmg dist/AlephKeys-$V.dmg"
 fi
