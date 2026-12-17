@@ -1,0 +1,36 @@
+Aleph Keys: fixes text typed in the wrong keyboard layout, and typos
+Languages: English, Ukrainian, Russian, Hebrew, Greek, Arabic (the ones whose layouts are enabled on your Mac)
+For macOS 10.15 and later, on Apple silicon and Intel Macs. Free.
+
+INSTALL
+1. Drag Aleph Keys onto the Applications folder in this window.
+2. Open Applications and launch Aleph Keys.
+   macOS will say it cannot verify the developer: the app is not in Apple's catalogue yet.
+   • macOS 15 and later: click Done, then System Settings → Privacy & Security,
+     scroll down, next to "Aleph Keys was blocked" click Open Anyway and confirm.
+   • macOS 14 and earlier: right-click Aleph Keys → Open → Open.
+3. The app asks for two permissions: Input Monitoring and Accessibility.
+   Turn Aleph Keys on in both lists in System Settings. The app restarts by itself.
+4. A layout mark appears at the top right, in the menu bar: EN, UA, RU, HE, EL or AR.
+   A "!" next to it means the permissions are not there yet.
+
+HOW IT WORKS
+• You typed a word in the wrong layout (руддщ) and pressed Space: it becomes "hello" by itself,
+  and the layout switches.
+• Typos are fixed the same way after Space: "teh" becomes "the", "recieve" becomes "receive".
+  Words with a capital letter (names, brands) are never touched.
+• Fixed something it shouldn't have: press Shift twice right away, it goes back, and that word is left alone from then on.
+• Missed one: press Shift twice to fix the last word by hand.
+• It knows slang and swear words (its own list of ~1,000) and never "corrects" them into polite ones.
+  Add your own words, names and brands in the menu: My Words….
+• In the menu by the mark: turn off the automatic fix or only typos, turn it off in a single app,
+  open at login.
+
+PRIVACY
+The app has no network code at all. It remembers only the phrase since the last Enter or click,
+stores nothing and sends nothing. It never sees password fields.
+
+Hebrew, Greek and Arabic word lists: FrequencyWords by Hermit Dave (OpenSubtitles 2018), CC BY-SA 4.0,
+https://github.com/hermitdave/FrequencyWords
+
+PERETZ agency, peretz.agency

@@ -1,0 +1,28 @@
+# Aleph Keys
+
+A free macOS app that fixes words typed in the wrong keyboard layout, and typos, when you press space.
+A Punto Switcher alternative for Mac, made by [PERETZ](https://peretz.agency).
+
+**Download:** [peretz.agency/products/aleph-keys](https://peretz.agency/products/aleph-keys) (try the live demo there too).
+
+- `ghbdtn` becomes `привет`, `ghbdsn` becomes `привіт`, `руддщ` becomes `hello`, and the layout switches for the next word.
+- One-letter words wait for the next word: `Ш цфтеув` typed on the Russian layout becomes `I wanted`.
+- One-slip typos: `teh` becomes `the`, `дякуюю` becomes `дякую`. Never in words with a capital letter.
+- Double Shift undoes a fix, or converts the last word or phrase by hand.
+- Names, jargon, abbreviations and swearing are left alone; add your own words in My Words.
+- English, Ukrainian, Russian, Hebrew, Greek, Arabic (the layouts enabled on your Mac).
+- Apple silicon and Intel, macOS 10.15 Catalina and newer.
+
+## Privacy
+
+No network code at all. Only the phrase being typed is kept in memory and forgotten on Enter, a click or an app switch.
+Password fields (Secure Input) are never read. The log records states, never text. No ads, no account, no tracking.
+
+## Build
+
+See [BUILD.md](BUILD.md). In short: `tools/build.sh` builds `build/Aleph Keys.app`, `tools/build.sh --dmg` makes the disk image.
+Self test without a keyboard: `"build/Aleph Keys.app/Contents/MacOS/Aleph Keys" --selftest com.apple.keylayout.ABC "ghbdtn"`.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The Hebrew, Greek and Arabic word lists come from FrequencyWords (CC BY-SA 4.0).
