@@ -11,7 +11,11 @@ enum Typist {
         return s
     }()
 
+    /// Tests: the screen is this string, nothing is sent to the system.
+    static var dry: String? = nil
+
     static func replace(deleting count: Int, with text: String) {
+        if var d = dry { d.removeLast(min(count, d.count)); dry = d + text; return }
         for _ in 0..<count {
             post(key: 51, down: true)
             post(key: 51, down: false)
@@ -31,6 +35,7 @@ enum Typist {
 
     /// Sends a copy of a real key event (used for Enter after an automatic fix).
     static func repost(_ event: CGEvent) {
+        if dry != nil { dry! += "\n"; return }
         for down in [true, false] {
             guard let e = event.copy() else { continue }
             e.type = down ? .keyDown : .keyUp

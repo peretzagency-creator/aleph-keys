@@ -61,6 +61,44 @@ if args.count >= 2, args[1] == "--selftest" {
     exit(0)
 }
 
+// MARK: typing test without the keyboard: "Aleph Keys" --type com.apple.keylayout.ABC "yjnfhbpfwbz rfr " ["more" ...]
+// The keys of the text are found on the given layout and "pressed" one by one through the same code as real typing;
+// the screen is a string, the layout switches only inside the test. Each further argument is a new phrase.
+
+if args.count >= 4, args[1] == "--type" {
+    _ = NSApplication.shared
+    let app = App()
+    app.engine.refreshLayouts()
+    guard let start = Layouts.enabled().first(where: { $0.id == args[2] }) else { print("no layout \(args[2])"); exit(1) }
+    var map: [Character: (UInt16, UInt32)] = [:]
+    for mods: UInt32 in [0, 2] {
+        for code: UInt16 in 0..<128 {
+            let s = start.string(key: code, mods: mods)
+            if s.count == 1, let c = s.first, map[c] == nil { map[c] = (code, mods) }
+        }
+    }
+    for phrase in args[3...] {
+        Typist.dry = ""
+        Layouts.forced = start
+        app.engine.reset()
+        app.engine.forgetForTest()
+        for ch in phrase {
+            let (code, mods): (UInt16, UInt32) = ch == " " ? (49, 0) : (ch == "\n" ? (36, 0) : (map[ch] ?? (0xFFFF, 0)))
+            if code == 0xFFFF { print("cannot type «\(ch)»"); continue }
+            let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
+            ev.flags = mods & 2 != 0 ? .maskShift : []
+            if !app.handle(type: .keyDown, event: ev) {
+                // the key reaches the app: it shows what the current layout gives
+                if code == 49 { Typist.dry! += " " } else if code == 36 { Typist.dry! += "\n"; } else {
+                    Typist.dry! += Layouts.current()!.string(key: code, mods: mods)
+                }
+            }
+        }
+        print("«\(phrase.replacingOccurrences(of: "\n", with: "⏎"))» -> «\(Typist.dry!.replacingOccurrences(of: "\n", with: "⏎"))»")
+    }
+    exit(0)
+}
+
 // MARK: diagnostics: states only, never what was typed (~/Library/Logs/Aleph Keys.log)
 
 enum Diag {
@@ -129,6 +167,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let loginItem = NSMenuItem(title: L10n.t("menu.login"), action: #selector(toggleLogin), keyEquivalent: "")
     let autoItem = NSMenuItem(title: L10n.t("menu.auto"), action: #selector(toggleAuto), keyEquivalent: "")
     let typoItem = NSMenuItem(title: L10n.t("menu.typos"), action: #selector(toggleTypos), keyEquivalent: "")
+    let punctItem = NSMenuItem(title: L10n.t("menu.punct"), action: #selector(togglePunct), keyEquivalent: "")
+    var punct: Bool {
+        get { ProcessInfo.processInfo.environment["ALEPH_PUNCT"] == "0" ? false : defaults.object(forKey: "punct") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "punct") }
+    }
     var typos: Bool {
         get { defaults.object(forKey: "typos") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "typos") }
@@ -177,6 +220,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(autoItem)
         typoItem.target = self
         m.addItem(typoItem)
+        punctItem.target = self
+        m.addItem(punctItem)
         appItem.target = self
         m.addItem(appItem)
         let wordsItem = NSMenuItem(title: L10n.t("menu.words"), action: #selector(openWords), keyEquivalent: "")
@@ -213,6 +258,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoItem.state = auto ? .on : .off
         typoItem.state = typos ? .on : .off
         typoItem.isEnabled = auto
+        punctItem.state = punct ? .on : .off
+        punctItem.isEnabled = auto
         if let f = frontApp {
             appItem.title = L10n.f("menu.app", f.name)
             appItem.state = excluded.contains(f.id) ? .off : .on
@@ -236,6 +283,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func openWords() { WordsWindow.shared.show() }
     @objc func openSite() { if let u = URL(string: L10n.t("brand.url")) { NSWorkspace.shared.open(u) } }
     @objc func toggleTypos() { typos.toggle() }
+    @objc func togglePunct() { punct.toggle() }
 
     @objc func toggleApp() {
         guard let f = frontApp else { return }
@@ -333,6 +381,62 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
+    /// Space or Return after a word: fix its layout or its typo, then the punctuation around it. When anything
+    /// changed we type the space ourselves (or send Return again) and swallow the real one.
+    func finishWord(code: UInt16, event: CGEvent) -> Bool {
+        let isSpace = code == 49
+        let mark = punct ? engine.punctMark() : nil
+        var touched = false, fixedWord = false
+        if punct {
+            if engine.spaceFix() { touched = true; Diag.log("punct: space after a sign") }
+            // a one-slip typo of the whole word wins ("поставб" -> "поставь", "Мнею" -> "Меню")
+            if engine.typoPlan() == nil, engine.comboPlan() == nil, engine.endKeyFix(space: isSpace) { touched = true; Diag.log("punct: sign from its Latin key") }
+        }
+        // decided before the typo fix forgets the phrase
+        let ask = !isSpace && punct && event.flags.intersection([.maskShift]).isEmpty && engine.questionNeeded()
+        var target: Layout? = nil
+        if let p = engine.autoPlan() {
+            Diag.log("auto fix -> \(p.target.mark)")
+            engine.applyAuto(start: p.start, target: p.target)
+            target = p.target
+            touched = true; fixedWord = true
+        } else if typos {
+            var fix: (delete: Int, original: String, fixed: String, target: Layout?)? = nil
+            if let t = engine.typoPlan() { fix = (t.delete, t.original, t.fixed, nil) }
+            else if let c = engine.comboPlan() { fix = (c.delete, c.original, c.fixed, c.target) }
+            if var t = fix {
+                Diag.log(t.target == nil ? "typo fix" : "layout + typo fix -> \(t.target!.mark)")
+                if punct, engine.sentenceStart(), let f = t.fixed.first, f.isLowercase {
+                    t.fixed = String(f).uppercased() + t.fixed.dropFirst()
+                }
+                Typist.replace(deleting: t.delete, with: t.fixed)
+                if ask { Typist.replace(deleting: 0, with: "?") }
+                if isSpace {
+                    Typist.replace(deleting: 0, with: " ")
+                    if let l = t.target { engine.noteCombo(original: t.original, fixed: t.fixed, target: l) }
+                    else { engine.noteTypo(original: t.original, fixed: t.fixed) }
+                } else {
+                    if let l = t.target { Layouts.select(l) }
+                    engine.reset()
+                    Typist.repost(event) // the Return itself, with its own modifiers
+                }
+                return true
+            }
+        }
+        if punct, engine.postFixes(space: isSpace) { touched = true; Diag.log("punct: dash, comma or capital") }
+        if ask { Typist.replace(deleting: 0, with: "?"); touched = true; Diag.log("punct: question mark") }
+        guard touched else { return false }
+        if isSpace {
+            Typist.replace(deleting: 0, with: " ")
+            engine.appendSpace(layoutID: target?.id ?? engine.keys.last?.layoutID ?? Layouts.current()?.id ?? "")
+            if !fixedWord, let m = mark { engine.notePunct(m) }
+        } else {
+            engine.reset()
+            Typist.repost(event)
+        }
+        return true
+    }
+
     /// Returns true when the event must not reach the app (we typed its replacement).
     func handle(type: CGEventType, event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -354,42 +458,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 && code != 51 {
                 engine.reset(); return false
             }
-            // automatic fix: a word ends with a space or Enter
+            // a word ends with a space or Return: layout, typos, punctuation
             let plain = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty
-            if auto, plain, code == 49 || code == 36 || code == 76,
-               !(frontApp.map { excluded.contains($0.id) } ?? false),
-               let p = engine.autoPlan() {
-                Diag.log("auto fix -> \(p.target.mark)")
-                engine.applyAuto(start: p.start, target: p.target)
-                if code == 49 {
-                    Typist.replace(deleting: 0, with: " ")
-                    engine.appendSpace(layoutID: p.target.id)
-                } else {
-                    engine.reset()
-                    Typist.repost(event) // the Enter itself, with its own modifiers
-                }
-                return true
-            }
-            if auto, typos, plain, code == 49 || code == 36 || code == 76,
-               !(frontApp.map { excluded.contains($0.id) } ?? false) {
-                var fix: (delete: Int, original: String, fixed: String, target: Layout?)? = nil
-                if let t = engine.typoPlan() { fix = (t.delete, t.original, t.fixed, nil) }
-                else if let c = engine.comboPlan() { fix = (c.delete, c.original, c.fixed, c.target) }
-                if let t = fix {
-                    Diag.log(t.target == nil ? "typo fix" : "layout + typo fix -> \(t.target!.mark)")
-                    Typist.replace(deleting: t.delete, with: t.fixed)
-                    if code == 49 {
-                        Typist.replace(deleting: 0, with: " ")
-                        if let l = t.target { engine.noteCombo(original: t.original, fixed: t.fixed, target: l) }
-                        else { engine.noteTypo(original: t.original, fixed: t.fixed) }
-                    } else {
-                        if let l = t.target { Layouts.select(l) }
-                        engine.reset()
-                        Typist.repost(event)
-                    }
-                    return true
-                }
-            }
+            let here = !(frontApp.map { excluded.contains($0.id) } ?? false)
+            if auto, plain, here, code == 49 || code == 36 || code == 76, finishWord(code: code, event: event) { return true }
+            if auto, punct, plain, here, engine.spaceBeforeMark(code: code, flags: event.flags) { return true }
             engine.keyDown(code: code, flags: event.flags)
         case .flagsChanged:
             let code = event.getIntegerValueField(.keyboardEventKeycode)

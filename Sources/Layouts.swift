@@ -113,7 +113,11 @@ enum Layouts {
         return pick.compactMap { id in all.first { $0.id == id } }
     }
 
+    /// Tests: the layout that counts as switched on (no real switching).
+    static var forced: Layout? = nil
+
     static func current() -> Layout? {
+        if let f = forced { return f }
         guard let s = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
         return Layout(s)
     }
@@ -123,6 +127,7 @@ enum Layouts {
     }
 
     static func select(_ layout: Layout) {
+        if Typist.dry != nil { forced = layout; return }
         TISSelectInputSource(layout.source)
     }
 }

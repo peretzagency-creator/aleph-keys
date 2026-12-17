@@ -18,6 +18,7 @@ enum L10n {
         // key: [en, uk, ru]
         "menu.auto": ["Fix automatically after Space", "Виправляти автоматично після пробілу", "Исправлять автоматически после пробела"],
         "menu.typos": ["Fix typos", "Виправляти опечатки", "Исправлять опечатки"],
+        "menu.punct": ["Help with punctuation", "Допомагати з розділовими знаками", "Помогать со знаками препинания"],
         "menu.app": ["Automatically in “%@”", "Автоматично в «%@»", "Автоматически в «%@»"],
         "menu.words": ["My Words…", "Мої слова…", "Мои слова…"],
         "menu.fix": ["Fix by hand: press ⇧ Shift twice", "Виправити вручну: двічі ⇧ Shift", "Исправить вручную: дважды ⇧ Shift"],

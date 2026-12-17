@@ -4,9 +4,11 @@ import Carbon
 /// One key the user pressed, remembered with the layout that was on at that moment.
 struct Key {
     let code: UInt16
-    let mods: UInt32
+    var mods: UInt32
     var layoutID: String
-    var isSpace: Bool { code == 49 }
+    /// What we typed in place of this key (a comma or a dash we added): shown as is in every layout.
+    var shown: String? = nil
+    var isSpace: Bool { code == 49 && shown == nil }
 }
 
 /// Keeps the phrase typed since the last Enter, click or app switch,
@@ -35,8 +37,11 @@ final class Engine {
         let l = w.lowercased()
         guard !l.isEmpty, !ignored.contains(l) else { return }
         ignored.insert(l)
+        if Typist.dry != nil { return } // typing test: the real settings stay untouched
         UserDefaults.standard.set(Array(ignored.sorted().suffix(2000)), forKey: "ignored")
     }
+    /// Typing test: every phrase starts with nothing remembered.
+    func forgetForTest() { recentFixes = [:]; ignored = []; lastTypo = nil }
     func noteFixed(_ original: String) {
         let now = Date()
         recentFixes = recentFixes.filter { now.timeIntervalSince($0.value) < 180 }
@@ -56,7 +61,7 @@ final class Engine {
     }
 
     /// The last typo fix, so that double Shift right after it puts the word back.
-    struct Typo { let original: String; let fixed: String; let at: Date }
+    struct Typo { let original: String; let fixed: String; let at: Date; var punct = false }
     private(set) var lastTypo: Typo?
 
     // MARK: typing
@@ -116,6 +121,7 @@ final class Engine {
     func text(_ range: Range<Int>) -> String {
         var out = "", dead: UInt32 = 0, lastID = ""
         for k in keys[range] {
+            if let s = k.shown { out += s; continue }
             if k.layoutID != lastID { dead = 0; lastID = k.layoutID }
             out += layout(k.layoutID)?.translate(key: k.code, mods: k.mods, dead: &dead) ?? ""
         }
@@ -125,7 +131,7 @@ final class Engine {
     /// What the same keys would have given on another layout.
     func text(_ range: Range<Int>, in l: Layout) -> String {
         var dead: UInt32 = 0
-        return keys[range].map { l.translate(key: $0.code, mods: $0.mods, dead: &dead) }.joined()
+        return keys[range].map { $0.shown ?? l.translate(key: $0.code, mods: $0.mods, dead: &dead) }.joined()
     }
 
     /// Word ranges (no spaces) in the phrase.
@@ -191,7 +197,7 @@ final class Engine {
     func fix() {
         if let t = lastTypo, Date().timeIntervalSince(t.at) < 8 { // put back a word the typo fix changed
             Typist.replace(deleting: t.fixed.count + 1, with: t.original + " ")
-            ignore(Engine.core(t.original))
+            if !t.punct { ignore(Engine.core(t.original)) } // a comma or a capital put back says nothing about the word
             lastTypo = nil
             reset()
             return
@@ -273,7 +279,7 @@ final class Engine {
             let score = dst.count * 4 + (plain ? 2 : 0) + (t.lang == lastCyrillic ? 1 : 0)
             if best == nil || score > best!.score { best = (score, t) }
         }
-        guard let b = best else { return nil }
+        guard let b = best ?? unknownWordTarget(word, from: src, range: last).map({ (score: 0, layout: $0) }) else { return nil }
 
         // short words just before it ("b ghbdtn" -> "и привет"), typed in the same wrong layout
         var start = last.lowerBound
@@ -560,7 +566,8 @@ final class Engine {
         // our own words (the dictionaries lack swearing) go first when they are as close
         let own = Slang.list(lang).filter { $0.first == w.first && distance(w, $0) <= 2 }.sorted { distance(w, $0) < distance(w, $1) }
         list = own + list.filter { !own.contains($0) }
-        return list.filter { $0 != w && $0 == $0.lowercased() && $0.allSatisfy { $0.isLetter || "'ʼ’".contains($0) } }
+        return list.filter { $0 != w && $0 == $0.lowercased() && $0.allSatisfy { $0.isLetter || "'ʼ’".contains($0) }
+            && (own.contains($0) || Ngram.possible($0, lang: lang)) }
     }
 
     /// Remember a typo fix (the space after it was typed by us), so double Shift can undo it.
@@ -644,5 +651,277 @@ enum Spell {
         let r = NSSpellChecker.shared.checkSpelling(of: s.lowercased(), startingAt: 0, language: lang, wrap: false,
                                                     inSpellDocumentWithTag: 0, wordCount: nil)
         return r.location == NSNotFound
+    }
+}
+
+// MARK: words no dictionary knows ("yjnfhbpfwbz" typed on the Latin layout is "нотаризация", missing from the macOS lists)
+
+/// How often two letters stand side by side in the words of a language (Resources/bigrams_<lang>.txt, built by
+/// tools/bigrams.py from the macOS word lists; ^ is the start of a word, $ its end).
+enum Ngram {
+    private static var tables: [String: [String: Int]] = [:]
+    static func table(_ lang: String) -> [String: Int] {
+        if let t = tables[lang] { return t }
+        var t: [String: Int] = [:]
+        if let url = Bundle.main.url(forResource: "bigrams_\(lang)", withExtension: "txt"),
+           let s = try? String(contentsOf: url, encoding: .utf8) {
+            for line in s.split(separator: "\n") {
+                let p = line.split(separator: "\t")
+                if p.count == 2, let n = Int(p[1]) { t[String(p[0])] = n }
+            }
+        }
+        tables[lang] = t
+        return t
+    }
+    static let vowels: [String: Set<Character>] = ["en": Set("aeiouy"), "ru": Set("аеёиоуыэюя"), "uk": Set("аеиіїоуєюя")]
+
+    /// Every pair of letters occurs in some real word of the language. The macOS checker accepts and even suggests
+    /// letter soup now and then (Russian "бьувзкуыыщ" for "medpresso" typed on the Russian layout); a word of its
+    /// own dictionary always passes, since the tables are built from those words. Apostrophes split the word.
+    static func possible(_ w: String, lang: String) -> Bool {
+        let t = table(lang)
+        guard !t.isEmpty else { return true }
+        for part in w.lowercased().split(whereSeparator: { "'ʼ’".contains($0) }) {
+            let a = Array(part)
+            for i in 0..<max(0, a.count - 1) where t[String(a[i]) + String(a[i + 1])] == nil { return false }
+        }
+        return true
+    }
+
+    /// Pairs of letters that (almost) never meet in this language.
+    static func rare(_ w: String, lang: String, atMost: Int) -> Int {
+        let t = table(lang)
+        guard !t.isEmpty else { return 0 }
+        let a = Array("^" + w.lowercased() + "$")
+        return (0..<(a.count - 1)).filter { (t[String(a[$0]) + String(a[$0 + 1])] ?? 0) <= atMost }.count
+    }
+    /// How natural the letters read in this language: the mean of log counts of its pairs.
+    static func score(_ w: String, lang: String) -> Double {
+        let t = table(lang)
+        let a = Array("^" + w.lowercased() + "$")
+        guard a.count > 1 else { return 0 }
+        return (0..<(a.count - 1)).map { log(Double((t[String(a[$0]) + String(a[$0 + 1])] ?? 0) + 1)) }.reduce(0, +) / Double(a.count - 1)
+    }
+    static func vowelShare(_ w: String, lang: String) -> Double {
+        guard let v = vowels[lang], !w.isEmpty else { return 0 }
+        return Double(w.lowercased().filter { v.contains($0) }.count) / Double(w.count)
+    }
+    /// Not a word of this language as letters go: two impossible pairs, or almost no vowels.
+    static func foreign(_ w: String, lang: String) -> Bool {
+        let r = rare(w, lang: lang, atMost: 3)
+        return r >= 2 || (r >= 1 && vowelShare(w, lang: lang) < 0.15)
+    }
+    /// Reads like a word of this language: every pair of letters is common there, vowels in a normal share.
+    static func wordlike(_ w: String, lang: String) -> Bool {
+        let v = vowelShare(w, lang: lang)
+        return rare(w, lang: lang, atMost: 5) == 0 && v >= 0.25 && v <= 0.7
+    }
+}
+
+extension Engine {
+    /// A word no dictionary has, typed on the Latin layout: its letters are impossible in English and read as
+    /// a word in Cyrillic ("yjnfhbpfwbz" -> "нотаризация"). Latin to Cyrillic only: unknown English words typed
+    /// on the Cyrillic layout are too rare and the guess too loose. Tested on thousands of real chat messages: no English or
+    /// technical word (nginx, struct, https, mkdir) is touched.
+    func unknownWordTarget(_ word: String, from src: Layout, range: Range<Int>) -> Layout? {
+        guard src.lang == "en", word.count >= 5, word.count == range.count, word.allSatisfy({ $0.isLetter }),
+              word.dropFirst().allSatisfy({ $0.isLowercase }), Ngram.foreign(word, lang: "en"),
+              // a known word with one slip on the other layout is the better guess ("ajnjuhfaabb" -> "фотографии")
+              comboPlan() == nil, typoPlan() == nil else { return nil }
+        var found: [(layout: Layout, score: Double)] = []
+        var seen = Set<String>()
+        for t in Layouts.enabled() where (t.lang == "uk" || t.lang == "ru") && seen.insert(t.lang).inserted {
+            let dst = text(range, in: t)
+            if dst.allSatisfy({ $0.isLetter }), Ngram.wordlike(dst, lang: t.lang), !ignored.contains(dst.lowercased()) {
+                found.append((t, Ngram.score(dst, lang: t.lang)))
+            }
+        }
+        // Russian or Ukrainian: the one whose letters read more naturally (Russian "одинаковые", not a Ukrainian
+        // spelling with і); nearly even, the language of the phrase (the last one fixed into)
+        guard var best = found.first else { return nil }
+        for f in found.dropFirst() {
+            let margin = f.layout.lang == lastCyrillic ? -0.15 : (best.layout.lang == lastCyrillic ? 0.15 : 0)
+            if f.score > best.score + margin { best = f }
+        }
+        return best.layout
+    }
+}
+
+// MARK: punctuation
+// Commas before the conjunctions that always take one, a space after a comma typed without it, no space before
+// a comma, a dash for a hyphen standing alone, a period or a comma typed on the Cyrillic letter of its Latin key,
+// a capital after the end of a sentence and a question mark on questions sent with Return. Cyrillic text only where
+// Latin is too often code. Double Shift right after puts it back.
+
+extension Engine {
+    static func cyrillic(_ s: String) -> Bool { s.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) } }
+
+    /// Conjunctions that take a comma before them, and words after which they do not ("для того щоб", "і що").
+    static let commaBefore: [String: Set<String>] = [
+        "uk": ["але", "проте", "однак", "зате", "щоб", "що", "бо"],
+        "ru": ["но", "однако", "зато", "чтобы", "что"],
+    ]
+    static let noCommaAfter: [String: Set<String>] = [
+        "uk": ["і", "й", "та", "а", "але", "або", "чи", "ні", "не", "тому", "через", "так", "лише", "тільки", "навіть", "саме",
+               "аж", "хоч", "хоча", "ну", "для", "того", "тим", "від", "до", "на", "за", "в", "у", "з", "із", "зі", "по", "про",
+               "при", "о", "об", "що", "щоб", "бо", "ніж", "як", "ось", "от", "ото"],
+        "ru": ["и", "а", "но", "или", "либо", "ни", "не", "потому", "оттого", "так", "лишь", "только", "даже", "именно", "хоть",
+               "хотя", "ну", "для", "того", "тем", "в", "во", "на", "за", "с", "со", "к", "ко", "о", "об", "от", "до", "по", "про",
+               "при", "из", "что", "чтобы", "чем", "ли", "же", "вот", "как"],
+    ]
+    /// Shortenings that end in a period inside a sentence.
+    static let shortenings: Set<String> = ["напр", "англ", "укр", "рус", "тыс", "тис", "млн", "млрд", "грн", "руб", "долл", "стр",
+                                           "рис", "табл", "див", "ул", "вул", "просп", "обл", "проф", "акад", "доц", "ред", "изд",
+                                           "вид", "мин", "хв", "сек", "етc", "etc", "approx", "incl", "dept", "corp"]
+    /// Questions by their first words.
+    static let questionHeads: [String: Set<String>] = [
+        "uk": ["чи", "чому", "навіщо", "хіба", "невже", "нащо"],
+        "ru": ["почему", "зачем", "разве", "неужели", "отчего"],
+        "en": ["why"],
+    ]
+    static let questionPairs: Set<String> = ["can you", "could you", "would you", "will you", "do you", "did you", "are you",
+                                             "have you", "is it", "is there", "are there", "should we", "can we", "could we",
+                                             "do we", "shall we"]
+
+    /// The language of a word by where it was typed.
+    private func lang(of w: Range<Int>) -> String? { layout(keys[w.upperBound - 1].layoutID)?.lang }
+
+    /// The key that types `mark` on a layout, to remember a sign we add.
+    private func signKey(_ mark: String, layoutID: String) -> Key { Key(code: 0, mods: 0, layoutID: layoutID, shown: mark) }
+
+    /// What the last words look like now, to put them back with double Shift.
+    func punctMark() -> (start: Int, text: String)? {
+        let ws = words()
+        guard let last = ws.last else { return nil }
+        let start = ws.count >= 2 ? ws[ws.count - 2].lowerBound : last.lowerBound
+        return (start, text(start..<keys.count))
+    }
+    /// After our own space: double Shift puts the words back as they were typed.
+    func notePunct(_ m: (start: Int, text: String)) {
+        guard m.start <= keys.count else { return }
+        let now = text(m.start..<keys.count)
+        guard now.hasSuffix(" "), String(now.dropLast()) != m.text else { return }
+        lastTypo = Typo(original: m.text, fixed: String(now.dropLast()), at: Date(), punct: true)
+    }
+
+    /// "привіт,як" -> "привіт, як": a space after a sign typed between two real Cyrillic words.
+    func spaceFix() -> Bool {
+        guard let last = words().last else { return false }
+        let w = text(last)
+        let a = Array(w)
+        guard a.count == last.count, let i = a.lastIndex(where: { ",;:!?.".contains($0) }), i >= 2, i < a.count - 1 else { return false }
+        let before = String(a[..<i]), after = String(a[(i + 1)...])
+        guard before.allSatisfy({ $0.isLetter }), after.allSatisfy({ $0.isLetter }),
+              Engine.cyrillic(before), Engine.cyrillic(after), let l = lang(of: last), l == "uk" || l == "ru", !keep(w),
+              Spell.isWord(before, lang: l), Engine.meant(after, lang: l) || Engine.commonShort(after, lang: l) else { return false }
+        Typist.replace(deleting: after.count, with: " " + after)
+        keys.insert(Key(code: 49, mods: 0, layoutID: keys[last.lowerBound + i].layoutID), at: last.lowerBound + i + 1)
+        return true
+    }
+
+    /// "приветю" -> "привет.": the Latin key of a period, a comma, a colon typed on the Cyrillic layout at the end of a word.
+    func endKeyFix(space: Bool) -> Bool {
+        guard let last = words().last, last.count >= 3 else { return false }
+        let k = keys[last.upperBound - 1]
+        guard k.shown == nil, let l = layout(k.layoutID), l.lang == "uk" || l.lang == "ru",
+              let lat = Layouts.enabled().first(where: { $0.lang == "en" }) else { return false }
+        let w = text(last)
+        guard w.count == last.count, let ch = w.last, ch.isLetter else { return false }
+        let sign = lat.string(key: k.code, mods: k.mods)
+        // before Return only an end of sentence makes sense ("Согласисьб⏎" is not "Согласись,⏎")
+        guard space ? [".", ",", ":", "?"].contains(sign) : [".", "?"].contains(sign) else { return false }
+        let stem = String(w.dropLast())
+        guard stem.allSatisfy({ $0.isLetter }), stem.dropFirst().allSatisfy({ $0.isLowercase }),
+              !Spell.isWord(w, lang: l.lang), !Spell.isWord(w, lang: l.lang == "uk" ? "ru" : "uk"), !keep(w),
+              stem.count >= 4, Spell.isWord(stem, lang: l.lang) else { return false } // "Мнею" is not "Мне."
+        Typist.replace(deleting: 1, with: sign)
+        keys[last.upperBound - 1].shown = sign
+        return true
+    }
+
+    /// The last word begins a sentence: the word before it ends with . ! or ? (not a shortening, not "...").
+    func sentenceStart() -> Bool {
+        let ws = words()
+        guard ws.count >= 2 else { return false }
+        let prev = text(ws[ws.count - 2])
+        guard let end = prev.last, ".!?".contains(end), !prev.hasSuffix(".."), !prev.contains("://"),
+              prev.dropLast().last?.isLetter == true else { return false }
+        let core = Engine.core(prev).lowercased()
+        if end == "." && (core.count < 4 || Engine.shortenings.contains(core) || core.contains(".")) { return false }
+        return prev.unicodeScalars.contains { CharacterSet.letters.contains($0) }
+    }
+
+    /// Dash, comma before a conjunction, capital after a sentence: the last word is done (Space or Return).
+    func postFixes(space: Bool) -> Bool {
+        var changed = false
+        var ws = words()
+        guard var last = ws.last else { return false }
+        // a hyphen standing alone between words is a dash: "так - і є" -> "так — і є"
+        let t = text(last)
+        if space, t == "-" || t == "--", ws.count >= 2 {
+            let prev = text(ws[ws.count - 2])
+            if let pc = prev.last, pc.isLetter || "»\")".contains(pc), Engine.cyrillic(prev) {
+                Typist.replace(deleting: t.count, with: "—")
+                keys.replaceSubrange(last, with: [signKey("—", layoutID: keys[last.lowerBound].layoutID)])
+                return true
+            }
+        }
+        // a comma before "що", "але", "чтобы"...: "знаю що" -> "знаю, що"
+        if ws.count >= 2, let l = lang(of: last), let set = Engine.commaBefore[l] {
+            let w = text(last), prevR = ws[ws.count - 2], prev = text(prevR)
+            if set.contains(w), let pc = prev.last, pc.isLetter, Engine.cyrillic(prev), Engine.cyrillic(w),
+               !(Engine.noCommaAfter[l]?.contains(prev.lowercased()) ?? true),
+               text(prevR.upperBound..<last.upperBound).count == last.upperBound - prevR.upperBound {
+                let tail = text(prevR.upperBound..<keys.count)
+                Typist.replace(deleting: tail.count, with: "," + tail)
+                keys.insert(signKey(",", layoutID: keys[prevR.upperBound - 1].layoutID), at: prevR.upperBound)
+                changed = true
+                ws = words(); last = ws.last!
+            }
+        }
+        // a capital after the end of a sentence: "дякую. завтра" -> "дякую. Завтра"
+        if sentenceStart() {
+            let w = text(last)
+            if let f = w.first, f.isLowercase, w.count == last.count, keys[last.lowerBound].shown == nil,
+               w.contains(where: { $0.isLetter }), !w.contains("@"), !w.contains("/") {
+                keys[last.lowerBound].mods |= 2
+                let up = text(last)
+                if up.first?.isUppercase == true {
+                    Typist.replace(deleting: w.count, with: up)
+                    changed = true
+                } else { keys[last.lowerBound].mods &= ~2 }
+            }
+        }
+        return changed
+    }
+
+    /// A question sent with Return gets its question mark: "Чи готово" -> "Чи готово?".
+    func questionNeeded() -> Bool {
+        let ws = words()
+        guard ws.count >= 2 else { return false }
+        let all = text(0..<keys.count)
+        guard let end = all.last, end.isLetter, !all.contains("?") else { return false }
+        let first = text(ws[0]), second = text(ws[1]).lowercased()
+        guard let f = first.first, f.isUppercase, first.allSatisfy({ $0.isLetter }) else { return false }
+        let head = first.lowercased()
+        if ["то", "-то", "нибудь", "-нибудь"].contains(second) { return false } // "Почему то ..." is "почему-то"
+        for (_, set) in Engine.questionHeads where set.contains(head) { return true }
+        if Engine.cyrillic(head), second == "ли" { return true }
+        return Engine.questionPairs.contains(head + " " + second)
+    }
+
+    /// "привет ," -> "привет,": a comma, ! or ? typed after a space that follows a word. Returns true when we typed it.
+    func spaceBeforeMark(code: UInt16, flags: CGEventFlags) -> Bool {
+        guard keys.count >= 2, keys[keys.count - 1].isSpace, let cur = Layouts.current() else { return false }
+        let mark = cur.string(key: code, mods: Engine.mods(flags))
+        guard [",", "!", "?"].contains(mark) else { return false }
+        let before = text((keys.count - 2)..<(keys.count - 1))
+        guard let c = before.last, c.isLetter else { return false }
+        Typist.replace(deleting: 1, with: mark)
+        keys.removeLast()
+        keys.append(Key(code: code, mods: Engine.mods(flags), layoutID: cur.id))
+        cycle = nil
+        lastTypo = nil
+        return true
     }
 }
