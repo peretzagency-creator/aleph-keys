@@ -19,6 +19,8 @@ final class Engine {
     private var layouts: [String: Layout] = [:]
     private var cycle: Cycle?
     var lastCyrillic = "uk"
+    /// The last finished Cyrillic words, with the language only they belong to ("uk", "ru", "" for both or neither).
+    var recent: [(word: String, lang: String, at: Date)] = []
 
     private struct Cycle {
         let start: Int          // first key of the retyped range
@@ -262,6 +264,8 @@ final class Engine {
             return (last.lowerBound, prevLayout)
         }
 
+        // a word of the other Cyrillic language stays in Cyrillic ("твои" on the Ukrainian layout is Russian, not Arabic)
+        if src.lang == "uk" || src.lang == "ru", Engine.meant(word, lang: src.lang == "uk" ? "ru" : "uk") { return nil }
         var best: (score: Int, layout: Layout)? = nil
         for t in uniqueByLang(Layouts.enabled().filter { Layouts.languages.contains($0.lang) && $0.lang != src.lang }) {
             let dst = text(last, in: t)
@@ -756,18 +760,154 @@ extension Engine {
 extension Engine {
     static func cyrillic(_ s: String) -> Bool { s.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) } }
 
+    // MARK: Russian and Ukrainian in one phrase ("як твои справі", "а чого ті не выправляешь")
+
+    func remember(_ text: String) {
+        let w = Engine.core(text).lowercased()
+        guard !w.isEmpty, Engine.cyrillic(w), w.allSatisfy({ $0.isLetter || "'ʼ’".contains($0) }) else { return }
+        recent.append((w, Engine.cyrLang(w), Date()))
+        if recent.count > 8 { recent.removeFirst(recent.count - 8) }
+    }
+    /// A message sent (plain Return) or a test phrase: the next words start a new phrase.
+    func forgetPhrase() { recent.removeAll() }
+    private var fresh: [(word: String, lang: String, at: Date)] { recent.filter { Date().timeIntervalSince($0.at) < 300 } }
+    /// The language the phrase is clearly in so far: words only it has (a word with its own letters counts twice,
+    /// "привіт"), at least two, and not one only the other language has. One word is not enough: "Цена від 10".
+    func phraseLang() -> String? {
+        var n = ["uk": 0, "ru": 0]
+        for w in fresh where !w.lang.isEmpty {
+            let own = w.lang == "uk" ? "іїєґ" : "ыэъё"
+            n[w.lang]! += w.word.contains(where: { own.contains($0) }) ? 2 : 1
+        }
+        if n["uk"]! >= 2 && n["ru"]! == 0 { return "uk" }
+        if n["ru"]! >= 2 && n["uk"]! == 0 { return "ru" }
+        return nil
+    }
+    /// The same keys on the other Cyrillic layout: "мі" is Russian "мы" typed on the Ukrainian layout.
+    static let keyTwinRu: [Character: Character] = ["і": "ы", "є": "э", "ї": "ъ", "'": "ё"]
+    static let keyTwinUk: [Character: Character] = ["ы": "і", "э": "є", "ъ": "ї", "ё": "'"]
+    static func keyTwin(_ w: String, to lang: String) -> String {
+        let m = lang == "ru" ? keyTwinRu : keyTwinUk
+        return String(w.map { m[$0] ?? $0 })
+    }
+    /// The language only this word belongs to: "uk", "ru", or "" for both, neither, or a word that is the other
+    /// language's word typed on this layout ("мі", "єто" are Russian "мы", "это": they say nothing).
+    static func cyrLang(_ w: String) -> String {
+        let u = Engine.meant(w, lang: "uk"), r = Engine.meant(w, lang: "ru")
+        guard u != r else { return "" }
+        let other = u ? "ru" : "uk"
+        let twin = keyTwin(w, to: other)
+        if twin != w, Engine.meant(twin, lang: other) { return "" }
+        return u ? "uk" : "ru"
+    }
+
+    /// The same sounds in the other language's letters: Ukrainian "и" is Russian "ы", Russian "и" is Ukrainian "і"...
+    /// (and the same key on the other layout: "і" is where "ы" is)
+    static let soundsUk: [Character: [String]] = ["ы": ["и", "і"], "и": ["и", "і", "ї"], "е": ["е", "є"], "э": ["е", "є"],
+                                                  "ё": ["ьо", "йо", "'"], "ъ": ["'", "ї"]]
+    static let soundsRu: [Character: [String]] = ["и": ["и", "ы"], "і": ["и", "ы"], "ї": ["и", "ъ"], "є": ["е", "э"], "е": ["е", "э"],
+                                                  "'": ["ъ", "ь", "ё"], "ʼ": ["ъ", "ь"], "’": ["ъ", "ь"], "ґ": ["г"]]
+    /// A word written the way the other language spells it, put into that language's letters: "твои" -> "твої",
+    /// "выправляешь" -> "виправляєш", "ты" -> "ти"; "ти" -> "ты", "і" -> "и". The spelling with the fewest letters
+    /// changed, and only when there is one such spelling.
+    static func respell(_ w: String, to lang: String) -> String? {
+        let map = lang == "uk" ? soundsUk : soundsRu
+        var stem = Array(w), tail = "", base = 0
+        if lang == "uk", w.hasSuffix("шь") { stem.removeLast(); base = 1 }          // "робишь" -> "робиш"
+        else if lang == "uk", w.hasSuffix("тся") { stem.removeLast(3); tail = "ться"; base = 1 }
+        var opts: [[(String, Int)]] = stem.map { c in
+            if let m = map[c] { return m.map { ($0, $0 == String(c) ? 0 : 1) } }
+            return [(String(c), 0)]
+        }
+        if lang == "ru", w.count >= 4, w.hasSuffix("ш"), !opts.isEmpty { opts[opts.count - 1] = [("ш", 0), ("шь", 1)] } // "робиш" -> "робишь"
+        guard opts.reduce(1, { $0 * $1.count }) <= 512 else { return nil }
+        var found: [(String, Int)] = []
+        func walk(_ i: Int, _ s: String, _ cost: Int) {
+            if i == opts.count {
+                let v = s + tail
+                guard cost + base > 0, v != w else { return }
+                if Spell.plain(v, lang: lang), v.count > 4 || meant(v, lang: lang) { found.append((v, cost + base)) }
+                return
+            }
+            for (o, c) in opts[i] { walk(i + 1, s + o, cost + c) }
+        }
+        walk(0, "", 0)
+        guard let m = found.map({ $0.1 }).min() else { return nil }
+        let best = Set(found.filter { $0.1 == m }.map { $0.0 })
+        return best.count == 1 ? best.first : nil
+    }
+    /// Words after which a Ukrainian noun is plural: "твої справі" is "твої справи".
+    static let pluralBefore: Set<String> = ["мої", "твої", "свої", "наші", "ваші", "їхні", "ці", "оці", "всі", "усі", "деякі", "інші"]
+    /// A Ukrainian verb of "ти": "виправляєш", "робиш", "можеш".
+    static func verbOfTy(_ w: String) -> Bool {
+        w.count >= 4 && ["єш", "иш", "їш", "еш"].contains(where: { w.hasSuffix($0) }) && Spell.isWord(w, lang: "uk")
+    }
+
+    /// Ukrainian typed with Russian spelling inside a Ukrainian phrase (and Russian with Ukrainian in a Russian one):
+    /// "як твои справі" -> "як твої справи", "а чого ті не выправляешь" -> "а чого ти не виправляєш", "а ти где" -> "а ты где".
+    func mixPlan() -> (delete: Int, original: String, fixed: String, lang: String)? {
+        guard let p = phraseLang(), let lastKey = keys.last, !lastKey.isSpace else { return nil }
+        let ws = words()
+        guard let last = ws.last else { return nil }
+        let word = text(last)
+        let core = Engine.core(word)
+        guard word.count == last.count, !core.isEmpty, core.count <= 25, Engine.cyrillic(core),
+              let r = word.range(of: core), word[..<r.lowerBound].isEmpty, !keep(core) else { return nil }
+        let suffix = String(word[r.upperBound...])
+        guard suffix.allSatisfy({ ".,;:!?".contains($0) }) else { return nil }
+        let lower = core.lowercased()
+        let capital = core != lower
+        guard !capital || (core.first!.isUppercase && core.dropFirst() == lower.dropFirst()) else { return nil } // no ALL CAPS
+        if capital && !(sentenceStart() || (ws.count == 1 && fresh.isEmpty)) { return nil }
+        var fixed = lower
+        if !Engine.meant(lower, lang: p) {
+            // the same keys on the other layout are the layout fix's job ("єто" -> "это" switches the keyboard and takes
+            // the short words before it along): here only spellings by sound ("твои" -> "твої")
+            let twin = Engine.keyTwin(lower, to: p)
+            if twin != lower, Engine.meant(twin, lang: p) { return nil }
+            // only a real word of the other language ("твои", "ты", "ти"); a word of neither is the typo fix's ("иони" -> "они")
+            guard Engine.meant(lower, lang: p == "uk" ? "ru" : "uk") else { return nil }
+            if let v = Engine.respell(lower, to: p) { fixed = v }
+        } else if p == "uk", lower.count >= 4, lower.hasSuffix("і"), let prev = fresh.last?.word, Engine.pluralBefore.contains(prev) {
+            let v = String(lower.dropLast()) + "и"
+            if Spell.plain(v, lang: "uk") { fixed = v }
+        }
+        // "ті" or "ты" before a verb of "ти" is "ти": "ті не виправляєш" -> "ти не виправляєш"
+        var start = last.lowerBound, head = ""
+        if p == "uk", Engine.verbOfTy(fixed), ws.count >= 2 {
+            var i = ws.count - 2
+            if text(ws[i]).lowercased() == "не", i >= 1 { i -= 1 }
+            let t = text(ws[i])
+            let between = text(ws[i].upperBound..<last.lowerBound)
+            if ["ті", "ты"].contains(t.lowercased()), between.count == last.lowerBound - ws[i].upperBound,
+               between.allSatisfy({ $0 == " " || "не".contains($0) }) {
+                start = ws[i].lowerBound
+                head = (t.first!.isUppercase ? "Ти" : "ти") + between
+            }
+        }
+        let out = head + (capital ? fixed.prefix(1).uppercased() + fixed.dropFirst() : fixed) + suffix
+        let original = text(start..<keys.count)
+        guard out != original else { return nil }
+        return (original.count, original, out, p)
+    }
+
     /// Conjunctions that take a comma before them, and words after which they do not ("для того щоб", "і що").
     static let commaBefore: [String: Set<String>] = [
-        "uk": ["але", "проте", "однак", "зате", "щоб", "що", "бо"],
-        "ru": ["но", "однако", "зато", "чтобы", "что"],
+        "uk": ["але", "проте", "однак", "зате", "щоб", "що", "бо", "а", "якщо", "котрий", "котра", "котре", "котрі", "котрого",
+               "котрої", "котрому", "котрій", "котрим", "котрих", "котру"],
+        "ru": ["но", "однако", "зато", "чтобы", "что", "а", "если", "который", "которая", "которое", "которые", "которого",
+               "которой", "которому", "которым", "которых", "которую", "котором"],
     ]
     static let noCommaAfter: [String: Set<String>] = [
         "uk": ["і", "й", "та", "а", "але", "або", "чи", "ні", "не", "тому", "через", "так", "лише", "тільки", "навіть", "саме",
                "аж", "хоч", "хоча", "ну", "для", "того", "тим", "від", "до", "на", "за", "в", "у", "з", "із", "зі", "по", "про",
-               "при", "о", "об", "що", "щоб", "бо", "ніж", "як", "ось", "от", "ото"],
+               "при", "о", "об", "що", "щоб", "бо", "ніж", "як", "ось", "от", "ото", "якщо", "коли", "буква", "літера", "де",
+               "перед", "над", "під", "між", "без", "після", "замість", "крім", "серед", "біля", "коло", "щодо"],
         "ru": ["и", "а", "но", "или", "либо", "ни", "не", "потому", "оттого", "так", "лишь", "только", "даже", "именно", "хоть",
                "хотя", "ну", "для", "того", "тем", "в", "во", "на", "за", "с", "со", "к", "ко", "о", "об", "от", "до", "по", "про",
-               "при", "из", "что", "чтобы", "чем", "ли", "же", "вот", "как"],
+               "при", "из", "что", "чтобы", "чем", "ли", "же", "вот", "как", "если", "когда", "буква", "где",
+               "перед", "над", "под", "между", "без", "после", "вместо", "кроме", "среди", "около", "ради", "у",
+               "через", "насчет", "насчёт"],
     ]
     /// Shortenings that end in a period inside a sentence.
     static let shortenings: Set<String> = ["напр", "англ", "укр", "рус", "тыс", "тис", "млн", "млрд", "грн", "руб", "долл", "стр",
@@ -775,13 +915,35 @@ extension Engine {
                                            "вид", "мин", "хв", "сек", "етc", "etc", "approx", "incl", "dept", "corp"]
     /// Questions by their first words.
     static let questionHeads: [String: Set<String>] = [
-        "uk": ["чи", "чому", "навіщо", "хіба", "невже", "нащо"],
-        "ru": ["почему", "зачем", "разве", "неужели", "отчего"],
+        "uk": ["чи", "чому", "навіщо", "хіба", "невже", "нащо", "або", "скільки", "де", "куди", "звідки", "можеш", "можете",
+               "зможеш", "зможете"],
+        "ru": ["почему", "зачем", "разве", "неужели", "отчего", "или", "сколько", "где", "куда", "откуда", "можешь", "можете",
+               "сможешь", "сможете"],
         "en": ["why"],
     ]
     static let questionPairs: Set<String> = ["can you", "could you", "would you", "will you", "do you", "did you", "are you",
                                              "have you", "is it", "is there", "are there", "should we", "can we", "could we",
-                                             "do we", "shall we"]
+                                             "do we", "shall we", "is this", "was it", "does it", "do they", "any idea",
+                                             "any chance", "what is", "what's", "what are", "what do", "what does", "what did",
+                                             "what about", "how do", "how does", "how did", "how can", "how much", "how many",
+                                             "how long", "how about", "where is", "where are", "where do", "who is", "who are",
+                                             "which one",
+                                             "ты можешь", "вы можете", "ты сможешь", "вы сможете", "что думаешь", "что скажешь",
+                                             "что еще", "что ещё", "что дальше", "что сам", "что у", "что там", "как думаешь",
+                                             "как считаешь", "как дела", "как тебе", "как вам", "а если", "а что", "а как",
+                                             "а где", "а может", "а ты", "а вы",
+                                             "ти можеш", "ви можете", "ти зможеш", "ви зможете", "що думаєш", "що скажеш",
+                                             "що ще", "що далі", "що там", "як думаєш", "як вважаєш", "як справи", "а що",
+                                             "а як", "а де", "а якщо", "а може", "а ти", "а ви"]
+    /// Questions by their last words: "...что думаешь", "...верно", "...или нет".
+    static let questionEnds: Set<String> = ["думаешь", "считаешь", "скажешь", "думаете", "считаете", "скажете",
+                                            "думаєш", "вважаєш", "скажеш", "думаєте", "вважаєте", "скажете"]
+    static let questionTags: Set<String> = ["верно", "правильно"]
+    /// "все верно", "це правильно" are answers, not questions.
+    static let notTagAfter: Set<String> = ["все", "всё", "это", "не", "абсолютно", "совершенно", "вполне", "тоже", "очень",
+                                           "так", "усе", "це", "цілком", "теж", "дуже", "було", "было", "сделал", "зробив",
+                                           "понял", "зрозумів", "написано", "сделано", "зроблено"]
+    static let questionTails: Set<String> = ["или нет", "чи ні", "не так", "or not"]
 
     /// The language of a word by where it was typed.
     private func lang(of w: Range<Int>) -> String? { layout(keys[w.upperBound - 1].layoutID)?.lang }
@@ -879,6 +1041,21 @@ extension Engine {
                 ws = words(); last = ws.last!
             }
         }
+        // "потому что", "тому що": the comma goes before "потому": "пишу потому что" -> "пишу, потому что"
+        if ws.count >= 3, let l = lang(of: last) {
+            let w = text(last).lowercased(), prevR = ws[ws.count - 2], prev = text(prevR).lowercased()
+            let ppR = ws[ws.count - 3], pp = text(ppR)
+            if (l == "ru" && w == "что" && prev == "потому") || (l == "uk" && w == "що" && prev == "тому"),
+               let pc = pp.last, pc.isLetter, Engine.cyrillic(pp),
+               !(Engine.noCommaAfter[l]?.contains(pp.lowercased()) ?? true), !["и", "і", "й", "а", "но", "але", "не"].contains(pp.lowercased()),
+               text(ppR.upperBound..<prevR.lowerBound) == " " {
+                let tail = text(ppR.upperBound..<keys.count)
+                Typist.replace(deleting: tail.count, with: "," + tail)
+                keys.insert(signKey(",", layoutID: keys[ppR.upperBound - 1].layoutID), at: ppR.upperBound)
+                changed = true
+                ws = words(); last = ws.last!
+            }
+        }
         // a capital after the end of a sentence: "дякую. завтра" -> "дякую. Завтра"
         if sentenceStart() {
             let w = text(last)
@@ -897,14 +1074,41 @@ extension Engine {
 
     /// A question sent with Return gets its question mark: "Чи готово" -> "Чи готово?".
     func questionNeeded() -> Bool {
-        let ws = words()
-        guard ws.count >= 2 else { return false }
         let all = text(0..<keys.count)
-        guard let end = all.last, end.isLetter, !all.contains("?") else { return false }
-        let first = text(ws[0]), second = text(ws[1]).lowercased()
-        guard let f = first.first, f.isUppercase, first.allSatisfy({ $0.isLetter }) else { return false }
-        let head = first.lowercased()
-        if ["то", "-то", "нибудь", "-нибудь"].contains(second) { return false } // "Почему то ..." is "почему-то"
+        guard let end = all.last, end.isLetter else { return false }
+        return Engine.isQuestion(all)
+    }
+    /// The last sentence of `all` reads as a question (its words, not its tone): first words, last words, a tag.
+    static func isQuestion(_ all: String) -> Bool {
+        // the last sentence only: "Готово. Или ещё нет" asks about "Или ещё нет"
+        var start = all.startIndex
+        var i = all.startIndex
+        while i < all.endIndex {
+            let c = all[i]
+            let n = all.index(after: i)
+            if ".!?…\n".contains(c), n < all.endIndex, all[n].isWhitespace { start = n }
+            if c == "\n" { start = n }
+            i = n
+        }
+        let sent = String(all[start...])
+        if sent.contains("?") { return false }
+        let ws = sent.split(whereSeparator: { !($0.isLetter || $0 == "-" || $0 == "'" || $0 == "’") }).map(String.init)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-")) }
+            .filter { $0.contains(where: { $0.isLetter }) }
+        guard ws.count >= 2 else { return false }
+        let first = ws[0], head = first.lowercased(), second = ws[1].lowercased()
+        let low = ws.map { $0.lowercased() }
+        // by the last words, wherever the sentence started
+        let lastW = low[low.count - 1], prevW = low[low.count - 2]
+        if Engine.questionEnds.contains(lastW) { return true }
+        if Engine.questionTags.contains(lastW), !Engine.notTagAfter.contains(prevW) { return true }
+        if Engine.questionTails.contains(prevW + " " + lastW) { return true }
+        let trimmed = sent.trimmingCharacters(in: .whitespaces).lowercased()
+        for tag in [", да", ", так", ", нет", ", правда", ", right", ", так ведь", ", чи не так"] where trimmed.hasSuffix(tag) { return true }
+        // by the first words, only with a capital: the text we hold may start anywhere (after a click, a fix, an arrow),
+        // and "где", "или" in the middle of a sentence ask nothing ("не понимаю где искать")
+        guard let f = first.first, f.isLetter, f.isUppercase else { return false }
+        if ["то", "-то", "нибудь", "-нибудь", "небудь"].contains(second) { return false } // "Почему то ..." is "почему-то"
         for (_, set) in Engine.questionHeads where set.contains(head) { return true }
         if Engine.cyrillic(head), second == "ли" { return true }
         return Engine.questionPairs.contains(head + " " + second)

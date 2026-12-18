@@ -82,8 +82,9 @@ if args.count >= 4, args[1] == "--type" {
         Layouts.forced = start
         app.engine.reset()
         app.engine.forgetForTest()
+        app.engine.forgetPhrase()
         for ch in phrase {
-            let (code, mods): (UInt16, UInt32) = ch == " " ? (49, 0) : (ch == "\n" ? (36, 0) : (map[ch] ?? (0xFFFF, 0)))
+            let (code, mods): (UInt16, UInt32) = ch == " " ? (49, 0) : (ch == "\n" ? (36, 0) : (ch == "↵" ? (36, 2) : (map[ch] ?? (0xFFFF, 0))))
             if code == 0xFFFF { print("cannot type «\(ch)»"); continue }
             let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
             ev.flags = mods & 2 != 0 ? .maskShift : []
@@ -395,15 +396,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // decided before the typo fix forgets the phrase
         let ask = !isSpace && punct && event.flags.intersection([.maskShift]).isEmpty && engine.questionNeeded()
         var target: Layout? = nil
-        if let p = engine.autoPlan() {
+        // a plain Return sends the message: the next words start a new phrase
+        let ends = !isSpace && event.flags.intersection([.maskShift]).isEmpty
+        // Ukrainian spelt the Russian way in a Ukrainian phrase (and back): into the phrase's language
+        func mixFix() -> (delete: Int, original: String, fixed: String, target: Layout?)? {
+            guard typos, let m = engine.mixPlan() else { return nil }
+            return (m.delete, m.original, m.fixed, nil) // the spelling only: the keyboard stays as the person set it
+        }
+        var fix: (delete: Int, original: String, fixed: String, target: Layout?)? = nil
+        if let m = mixFix() {
+            fix = m; Diag.log("phrase language fix")
+        } else if let p = engine.autoPlan() {
             Diag.log("auto fix -> \(p.target.mark)")
             engine.applyAuto(start: p.start, target: p.target)
             target = p.target
             touched = true; fixedWord = true
+            if let m = mixFix() { fix = m; Diag.log("phrase language fix after layout fix") }
         } else if typos {
-            var fix: (delete: Int, original: String, fixed: String, target: Layout?)? = nil
             if let t = engine.typoPlan() { fix = (t.delete, t.original, t.fixed, nil) }
             else if let c = engine.comboPlan() { fix = (c.delete, c.original, c.fixed, c.target) }
+        }
+        do {
             if var t = fix {
                 Diag.log(t.target == nil ? "typo fix" : "layout + typo fix -> \(t.target!.mark)")
                 if punct, engine.sentenceStart(), let f = t.fixed.first, f.isLowercase {
@@ -411,6 +424,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 Typist.replace(deleting: t.delete, with: t.fixed)
                 if ask { Typist.replace(deleting: 0, with: "?") }
+                engine.remember(String(t.fixed.split(separator: " ").last ?? ""))
+                if ends { engine.forgetPhrase() }
                 if isSpace {
                     Typist.replace(deleting: 0, with: " ")
                     if let l = t.target { engine.noteCombo(original: t.original, fixed: t.fixed, target: l) }
@@ -423,6 +438,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return true
             }
         }
+        if let w = engine.words().last { engine.remember(engine.text(w)) }
+        if ends { engine.forgetPhrase() }
         if punct, engine.postFixes(space: isSpace) { touched = true; Diag.log("punct: dash, comma or capital") }
         if ask { Typist.replace(deleting: 0, with: "?"); touched = true; Diag.log("punct: question mark") }
         guard touched else { return false }

@@ -9,8 +9,12 @@ A Punto Switcher alternative for Mac, made by [PERETZ](https://peretz.agency).
 - One-letter words wait for the next word: `Ш цфтеув` typed on the Russian layout becomes `I wanted`.
 - One-slip typos: `teh` becomes `the`, `дякуюю` becomes `дякую`. Never in words with a capital letter.
 - New words no dictionary has yet: `yjnfhbpfwbz` becomes `нотаризация`, judged by which letters go together in each language.
-- Punctuation in Russian and Ukrainian text: the comma before `что`, `що`, `но`, `але`, the space after a comma, a dash for a lone hyphen,
-  `приветю` becomes `привет.`; in any language a capital after a full stop and a question mark when a question is sent with Return.
+- Russian and Ukrainian in one phrase: in a Ukrainian sentence a word typed the Russian way is put into Ukrainian letters
+  (`як твои справі` becomes `як твої справи`, `а чого ті не выправляешь` becomes `а чого ти не виправляєш`), and back in a Russian one
+  (`как дела, ти где` becomes `как дела, ты где`).
+- Punctuation in Russian and Ukrainian text: the comma before `что`, `що`, `но`, `але`, `а`, `если`, `который`, `потому что`,
+  the space after a comma, a dash for a lone hyphen, `приветю` becomes `привет.`; in any language a capital after a full stop and
+  a question mark when the last sentence is a question and is sent with Return.
   One switch in the menu turns it off.
 - Double Shift undoes a fix, or converts the last word or phrase by hand.
 - Names, jargon, abbreviations and swearing are left alone; add your own words in My Words.
