@@ -25,6 +25,8 @@ enum Slang {
         for lang in ["ru", "uk", "en"] {
             if let url = Bundle.main.url(forResource: "slang_\(lang)", withExtension: "txt") { out[lang] = read(url) }
         }
+        // brands and product names (asus, benq, msi): English words, never typos (1.1.7)
+        if let url = Bundle.main.url(forResource: "brands_en", withExtension: "txt") { out["en", default: []].formUnion(read(url)) }
         return out
     }()
 

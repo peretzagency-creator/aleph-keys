@@ -11,6 +11,10 @@ A Punto Switcher alternative for Mac, made by [PERETZ](https://peretz.agency).
 - New words no dictionary has yet: `yjnfhbpfwbz` becomes `нотаризация`, judged by which letters go together in each language.
 - English words written in Cyrillic are left as typed: `таска`, `фича`, `аппка`, `рилсы`, `засетапить`, `чекни` are never "corrected"
   into other words. The root is read the way Russian and Ukrainian spell English sounds and looked up in `Resources/loans_en.txt`.
+- Brand and product names are never "fixed" as typos: `asus`, `benq`, `msi`, `lego`, `thinkpad` stay as typed (`Resources/brands_en.txt`),
+  and one typed on a Cyrillic layout comes back: `фыгы` becomes `asus`, `дупщ` becomes `lego`; short English abbreviations too (`ьд` becomes `ml`).
+- Fixed short phrases typed on the Latin layout are turned whole, even after English words: `asus benq b nl` becomes `asus benq и тд`,
+  `s n/l/` becomes `і т.д.`.
 - Words run together are split: `незнаю` becomes `не знаю`, `пишешьчто` becomes `пишешь что`, `както` becomes `как-то`.
   A long word typed in a hurry is still recognised: `пониипавет` becomes `понимает`.
 - Russian and Ukrainian in one phrase: in a Ukrainian sentence a word typed the Russian way is put into Ukrainian letters

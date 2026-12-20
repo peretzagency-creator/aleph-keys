@@ -1,0 +1,17 @@
+# Brands and product names written in Latin letters (1.1.7: "asus" used to become "asks", "benq" "ben").
+# Never typo-fixed; a brand typed on a Cyrillic layout by mistake ("фыгы") still comes back as the brand. Lower case.
+asus benq msi acer lego lenovo razer logitech xiaomi huawei honor oppo vivo realme oneplus nokia motorola alienware
+thinkpad ideapad yoga legion zenbook vivobook rog tuf aorus gigabyte asrock zotac palit inno3d
+nvidia geforce rtx gtx quadro radeon ryzen threadripper epyc amd intel xeon qualcomm snapdragon mediatek exynos
+corsair hyperx steelseries roccat sennheiser jbl bose sony airpods macbook imac ipad iphone ipados macos watchos tvos visionos xcode
+eizo viewsonic aoc philips iiyama lg hp hpe synology qnap ubiquiti unifi mikrotik tplink netgear zyxel keenetic cisco
+dji gopro canon nikon fujifilm leica tamron wacom huion xppen kindle garmin fitbit xbox playstation nintendo
+epson kyocera ricoh samsung toshiba kingston sandisk seagate crucial adata anker ugreen baseus belkin satechi elgato nzxt noctua
+dyson bosch miele siemens electrolux braun tefal delonghi nespresso ikea zara nike adidas puma uniqlo
+tesla bmw audi toyota lexus honda hyundai kia skoda volkswagen porsche mercedes volvo mazda subaru nissan renault peugeot citroen chevrolet
+figma jira trello notion slack gmail youtube instagram tiktok telegram viber whatsapp linkedin github gitlab bitbucket
+laravel symfony wordpress opencart magento shopify woocommerce vue nuxt nextjs svelte tailwind jquery webpack vite
+docker kubernetes nginx mysql postgres postgresql redis mongodb sqlite chatgpt openai anthropic gemini copilot midjourney
+cloudflare vercel netlify heroku digitalocean hetzner godaddy namecheap stripe paypal payoneer monobank privatbank novaposhta
+rozetka olx kasta aliexpress temu ebay etsy upwork fiverr djinni behance dribbble pinterest canva photoshop lightroom indesign
+davinci blender webflow tilda wix hubspot salesforce zoho bitrix pipedrive keycrm odoo phpstorm vscode intellij pycharm

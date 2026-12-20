@@ -239,11 +239,30 @@ final class Engine {
     /// The last word was typed in the wrong layout: return where the retyping starts and the layout.
     /// Strict on purpose: the word must not be a word of the current language
     /// and must be a dictionary word in the other one.
+    /// Fixed short phrases typed on the Latin layout: each word alone means nothing ("b", "nl"), so no word check
+    /// catches them, even after English words ("asus benq b nl" -> "asus benq и тд"; 1.1.7).
+    static let setPhrases: [String: Set<String>] = [
+        "ru": ["и тд", "и т.д.", "и т.д", "и тп", "и т.п.", "и т.п", "и др", "и др.", "и пр", "и пр.", "и проч", "и проч.", "и тд.", "и тп."],
+        "uk": ["і тд", "і т.д.", "і т.д", "і тп", "і т.п.", "і т.п", "та ін", "та ін.", "та інше", "і т.і.", "і тд.", "і тп."],
+    ]
+    func setPhrasePlan(_ words: [Range<Int>], _ src: Layout) -> (start: Int, target: Layout)? {
+        guard src.lang == "en", words.count >= 2 else { return nil }
+        let a = words[words.count - 2], b = words[words.count - 1]
+        guard b.lowerBound == a.upperBound + 1, keys[a].allSatisfy({ $0.layoutID == src.id }),
+              keys[b].allSatisfy({ $0.layoutID == src.id }) else { return nil }
+        for t in uniqueByLang(Layouts.enabled().filter { $0.lang == "ru" || $0.lang == "uk" }) {
+            let s = (text(a, in: t) + " " + text(b, in: t)).lowercased()
+            if Engine.setPhrases[t.lang]?.contains(s) == true { return (a.lowerBound, t) }
+        }
+        return nil
+    }
+
     func autoPlan() -> (start: Int, target: Layout)? {
         guard let lastKey = keys.last, !lastKey.isSpace else { return nil }
         let words = words()
         guard let last = words.last, let src = layout(lastKey.layoutID), Layouts.languages.contains(src.lang) else { return nil }
         let word = text(last)
+        if let p = setPhrasePlan(words, src) { return p }
         let letters = word.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
         guard letters >= 2, word.count <= 40 else { return nil }
         if word.rangeOfCharacter(from: CharacterSet.decimalDigits) != nil { return nil }
@@ -316,15 +335,20 @@ final class Engine {
             if target.contains(where: { "'’ʼ".contains($0) }) && target.filter({ $0.isLetter }).count < 3 { return false }
         }
         let letters = core.filter { $0.isLetter }
-        if letters.count <= 2 && !commonShort(String(letters), lang: lang) { return false }
+        // two letters: a common short word, or an English abbreviation ("ьд" -> "ml"; 1.1.7)
+        if letters.count <= 2 && !commonShort(String(letters), lang: lang)
+            && !(lang == "en" && Engine.twoLetterEN.contains(String(letters).lowercased())) { return false }
         if letters.count <= 3 && source == source.uppercased() && source != source.lowercased() {
             return abbreviations[lang]?.contains(letters.lowercased()) ?? false
         }
         return true
     }
+    /// English abbreviations of two letters a word typed on a Cyrillic layout may become ("ьд" -> "ml"); "мк", "вд" stay
+    static let twoLetterEN: Set<String> = ["ml", "ai", "ui", "ux", "js", "qa", "ok", "pr", "hr", "pm", "id"]
     static let abbreviations: [String: Set<String>] = [
         "en": ["seo", "crm", "erp", "api", "url", "ceo", "cto", "cfo", "coo", "php", "css", "js", "ui", "ux", "ai", "ok", "usa", "uk", "eu",
-               "faq", "pdf", "pr", "hr", "it", "pm", "qa", "sql", "aws", "mvp", "kpi", "roi", "smm", "ppc", "cms", "llm", "ios", "mac", "vpn", "dns", "ssl"],
+               "faq", "pdf", "pr", "hr", "it", "pm", "qa", "sql", "aws", "mvp", "kpi", "roi", "smm", "ppc", "cms", "llm", "ios", "mac", "vpn", "dns", "ssl",
+               "ml", "dl", "ar", "vr", "gpu", "cpu", "ssd", "hdd", "usb", "hdmi", "nas", "saas", "b2b", "b2c"],
         "ru": ["сша", "ооо", "смм", "сео", "ии", "тз", "пк", "ес", "рф", "оаэ", "смс", "вуз", "фио", "ип", "мфо", "жкх", "гибдд"],
         "uk": ["сша", "тов", "фоп", "смм", "сео", "ші", "тз", "пк", "єс", "оае", "смс", "зсу", "пдв", "єдрпоу"],
     ]
