@@ -119,6 +119,26 @@ if args.count >= 4, args[1] == "--guess" {
     print(Engine.guesses(args[3], lang: args[2]).joined(separator: " | "))
     exit(0)
 }
+// which words read as English: "Aleph Keys" --angl таска фейл превет
+if args.count >= 3, args[1] == "--angl" {
+    _ = NSApplication.shared
+    for w in args[2...] { print(w, Anglicism.looks(w) ? "english " + Anglicism.lastMatch : "-", Spell.isWord(w, lang: "ru") ? "ru-word" : "-", Spell.plain(w, lang: "ru") ? "plain" : "-", Engine.meant(w, lang: "ru") ? "meant" : "-") }
+    exit(0)
+}
+if args.count >= 4, args[1] == "--rank" {
+    _ = NSApplication.shared
+    for w in args[3...] {
+        let p = String(w.prefix(2))
+        let list = NSSpellChecker.shared.completions(forPartialWordRange: NSRange(location: 0, length: (p as NSString).length), in: p, language: args[2], inSpellDocumentWithTag: 0) ?? []
+        print(w, list.firstIndex(of: w).map(String.init) ?? "-", list.count)
+    }
+    exit(0)
+}
+if args.count >= 3, args[1] == "--ngram" {
+    _ = NSApplication.shared
+    for w in args[2...] { print(w, String(format: "%.2f", Ngram.score(w, lang: "ru")), Ngram.rare(w, lang: "ru", atMost: 5), Ngram.wordlike(w, lang: "ru")) }
+    exit(0)
+}
 if args.count >= 4, args[1] == "--near" {
     _ = NSApplication.shared
     print(Lexicon.near(args[3], lang: args[2]).prefix(10).joined(separator: " "))

@@ -289,3 +289,140 @@ enum Profanity {
         return regexes.contains { $0.firstMatch(in: l, range: r) != nil }
     }
 }
+
+/// Words people borrow from English and write in Cyrillic ("таска", "фейл", "засетапить", "рилсы", "ишью"): the dictionaries
+/// lack most of them, and one slip away there is often a real word ("тачка", "файл", "заступить", "рисы"), so the typo fix
+/// used to "correct" them (owner, 2026-12-19: "исправляет часто англицизмы"). A word whose root, read the ways Russian and
+/// Ukrainian spell English sounds, is a known English word is left as typed.
+enum Anglicism {
+    /// Cyrillic letters (and letter pairs) -> English spellings, each with a price: the plain reading costs 0.
+    static let table: [String: [(String, Int)]] = [
+        "дж": [("j", 0), ("g", 0), ("dg", 1)],
+        "ай": [("i", 0), ("y", 1), ("igh", 0), ("ai", 1), ("ie", 1)],
+        "ей": [("a", 0), ("ai", 0), ("ay", 0), ("ei", 1), ("ey", 1)],
+        "эй": [("a", 0), ("ai", 1), ("ay", 0)],
+        "ой": [("oy", 0), ("oi", 0)],
+        "оу": [("o", 0), ("ow", 0), ("ou", 1), ("oa", 1)],
+        "ау": [("ow", 0), ("ou", 0), ("au", 1)],
+        "кс": [("x", 0), ("ks", 0), ("cks", 1), ("cs", 1)],
+        "кв": [("qu", 0)],
+        "ью": [("ue", 0), ("ew", 0), ("u", 1)],
+        "а": [("a", 0), ("u", 1), ("o", 1), ("e", 1)],
+        "б": [("b", 0), ("bb", 1)],
+        "в": [("v", 0), ("w", 0)],
+        "г": [("g", 0), ("h", 1), ("gg", 1)],
+        "ґ": [("g", 0)],
+        "д": [("d", 0), ("dd", 1)],
+        "е": [("e", 0), ("a", 1), ("i", 1), ("ea", 1)],
+        "ё": [("o", 0), ("yo", 1)],
+        "є": [("ye", 0), ("e", 1)],
+        "ж": [("g", 1), ("j", 1), ("s", 1), ("zh", 1)],
+        "з": [("z", 0), ("s", 1)],
+        "и": [("i", 0), ("ee", 1), ("ea", 1), ("e", 1), ("y", 1)],
+        "і": [("i", 0), ("ee", 1), ("ea", 1), ("e", 1), ("y", 1)],
+        "ї": [("yi", 0)],
+        "й": [("y", 0), ("i", 1)],
+        "к": [("k", 0), ("c", 0), ("ck", 0), ("q", 1)],
+        "л": [("l", 0), ("ll", 0)],
+        "м": [("m", 0), ("mm", 1)],
+        "н": [("n", 0), ("nn", 1)],
+        "о": [("o", 0), ("a", 1), ("au", 1), ("aw", 1), ("oo", 1)],
+        "п": [("p", 0), ("pp", 1)],
+        "р": [("r", 0), ("rr", 1)],
+        "с": [("s", 0), ("c", 0), ("ss", 0), ("th", 1), ("ce", 1)],
+        "т": [("t", 0), ("tt", 1), ("th", 1)],
+        "у": [("u", 0), ("oo", 1), ("ou", 1), ("o", 1)],
+        "ф": [("f", 0), ("ph", 1), ("ff", 1)],
+        "х": [("h", 0), ("kh", 1)],
+        "ц": [("ts", 0), ("c", 1), ("z", 1)],
+        "ч": [("ch", 0), ("tch", 1)],
+        "ш": [("sh", 0), ("ss", 1)],
+        "щ": [("sch", 1)],
+        "ъ": [("", 0)], "ь": [("", 0)], "'": [("", 0)],
+        "э": [("e", 0), ("a", 0)],
+        "ю": [("u", 0), ("yu", 0), ("ew", 1), ("ue", 1)],
+        "я": [("ya", 0), ("a", 1)],
+    ]
+    static let budget = 2
+
+    /// The English list sorted, for prefix lookups while a reading is built.
+    /// English words Russian and Ukrainian speakers really borrow (Resources/loans_en.txt). The whole English list
+    /// read too much into typos ("соброать" as "cobra", "оуенка" as "oink").
+    static let sorted: [String] = {
+        guard let url = Bundle.main.url(forResource: "loans_en", withExtension: "txt") else { return [] }
+        return Slang.read(url).filter { $0.count >= 3 }.sorted()
+    }()
+    static func hasPrefix(_ p: String) -> Bool {
+        var lo = 0, hi = sorted.count
+        while lo < hi { let mid = (lo + hi) / 2; if sorted[mid] < p { lo = mid + 1 } else { hi = mid } }
+        return lo < sorted.count && sorted[lo].hasPrefix(p)
+    }
+    static let words = Set(sorted)
+    static var lastMatch = ""
+
+    /// Some reading of the Cyrillic root is an English word of four letters or more (a silent "e" or a plural "s" allowed).
+    static func english(_ root: String) -> Bool {
+        let a = Array(root)
+        var found = false
+        // four letters take one step off the plain reading ("рилс" -> "reels"), longer roots two
+        let budget = a.count >= 5 ? Anglicism.budget : 1
+        func walk(_ i: Int, _ s: String, _ cost: Int) {
+            if found { return }
+            if i == a.count {
+                // a silent "e" costs one ("вайб" -> "vibe", "скоуп" -> "scope")
+                if s.count >= 4 && words.contains(s) { found = true; lastMatch = root + "=" + s; return }
+                if cost < budget && s.count >= 3 && !"aeiouy".contains(s.last!) && words.contains(s + "e") { found = true; lastMatch = root + "=" + s + "e"; return }
+                return
+            }
+            var keys: [String] = []
+            if i + 1 < a.count { keys.append(String(a[i...i + 1])) }
+            keys.append(String(a[i]))
+            for k in keys {
+                // a soft sign reads only at the end of the root ("тоько", "бьыть" are typos, not English)
+                if k == "ь" || k == "ъ" || k == "'", i != a.count - 1 || i == 0 || "аеёиоуыэюяіїє".contains(a[i - 1]) { continue }
+                guard let opts = table[k] else { continue }
+                for (o, c) in opts where cost + c <= budget {
+                    let n = s + o
+                    if !n.isEmpty && !hasPrefix(n) { continue }
+                    walk(i + k.count, n, cost + c)
+                    if found { return }
+                }
+            }
+        }
+        walk(0, "", 0)
+        return found
+    }
+
+    static let prefixes = ["", "за", "по", "про", "пере", "рас", "раз", "роз", "на", "вы", "ви", "от", "від", "при",
+                           "под", "під", "до", "об", "из", "недо", "вз"]
+    static let endings: [String] = Array(Set(Jargon.endings + ["нуть", "нул", "нула", "нули", "нуло", "нешь", "нет", "нем", "нете", "нут",
+        "ни", "ните", "нути", "нув", "ить", "ил", "ила", "или", "ило", "ишь", "ит", "им", "ите", "ят", "ать", "ал", "ала", "али", "ало",
+        "аю", "ает", "ают", "аешь", "ем", "ешь", "ет", "ете", "ют", "ут", "ться", "тся", "ировать", "ировал", "ировала", "ирую",
+        "ирует", "ишка", "чик", "щик", "ер", "ати", "ити", "ують", "ує", "ую", "ять", "ний", "ная", "ное", "ные", "ный", "ова",
+        "овать", "ую", "ну", "ов", "ів", "ові", "ы", "і", "с", "сы", "си", "ов", "ах", "ити", "ила", "ять"])).sorted { $0.count > $1.count }
+
+    private static var cache: [String: Bool] = [:]
+    /// A Cyrillic word whose root reads as an English word.
+    static func looks(_ w: String) -> Bool {
+        let l = w.lowercased().replacingOccurrences(of: "ʼ", with: "'").replacingOccurrences(of: "’", with: "'")
+        guard l.count >= 3, l.unicodeScalars.allSatisfy({ (0x400...0x4FF).contains($0.value) || $0 == "'" }) else { return false }
+        if let c = cache[l] { return c }
+        var hit = false
+        outer: for p in prefixes where l.hasPrefix(p) {
+            let rest = String(l.dropFirst(p.count))
+            // a prefix comes off only together with an ending ("засетапить"), never alone ("сейас" is not "s" + "ayes")
+            for e in endings where rest.count - e.count >= 4 && rest.hasSuffix(e) && (p.isEmpty || !e.isEmpty) {
+                var root = String(rest.dropLast(e.count))
+                if english(root) { hit = true; break outer }
+                // a doubled last letter before the ending ("пулл", "аппка" -> "апп")
+                if root.count >= 5, let last = root.last, root.dropLast().last == last {
+                    root.removeLast()
+                    if english(root) { hit = true; break outer }
+                }
+            }
+        }
+        if cache.count > 3000 { cache.removeAll() }
+        cache[l] = hit
+        return hit
+    }
+}

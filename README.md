@@ -9,6 +9,10 @@ A Punto Switcher alternative for Mac, made by [PERETZ](https://peretz.agency).
 - One-letter words wait for the next word: `Ш цфтеув` typed on the Russian layout becomes `I wanted`.
 - One-slip typos: `teh` becomes `the`, `дякуюю` becomes `дякую`. Never in words with a capital letter.
 - New words no dictionary has yet: `yjnfhbpfwbz` becomes `нотаризация`, judged by which letters go together in each language.
+- English words written in Cyrillic are left as typed: `таска`, `фича`, `аппка`, `рилсы`, `засетапить`, `чекни` are never "corrected"
+  into other words. The root is read the way Russian and Ukrainian spell English sounds and looked up in `Resources/loans_en.txt`.
+- Words run together are split: `незнаю` becomes `не знаю`, `пишешьчто` becomes `пишешь что`, `както` becomes `как-то`.
+  A long word typed in a hurry is still recognised: `пониипавет` becomes `понимает`.
 - Russian and Ukrainian in one phrase: in a Ukrainian sentence a word typed the Russian way is put into Ukrainian letters
   (`як твои справі` becomes `як твої справи`, `а чого ті не выправляешь` becomes `а чого ти не виправляєш`), and back in a Russian one
   (`как дела, ти где` becomes `как дела, ты где`).

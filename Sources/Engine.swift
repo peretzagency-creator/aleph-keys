@@ -438,6 +438,14 @@ final class Engine {
             return (core.count + suffix.count, core + suffix, w + suffix)
         }
 
+        // "както", "гдето", "ктонибудь": a pronoun and its particle, always with a hyphen
+        for tail in ["нибудь", "небудь", "либо", "то"] where lower.hasSuffix(tail) {
+            let head = String(lower.dropLast(tail.count))
+            let heads = tail == "то" ? Engine.toHeads.union(["як", "хто", "що", "де", "коли", "куди", "який", "яка", "яке", "які"]) : Engine.toHeads.union(["хто", "що", "де", "коли", "куди", "який", "як"])
+            if heads.contains(head) || (tail != "то" && langs.contains(where: { Engine.meant(head, lang: $0) && Spell.plain(head, lang: $0) })) {
+                return (core.count + suffix.count, core + suffix, head + "-" + tail + suffix)
+            }
+        }
         // the keys really pressed for the letters of the word (one key per letter)
         guard word.count == last.count else { return nil }
         let prefix = word.distance(from: word.startIndex, to: r.lowerBound)
@@ -456,11 +464,123 @@ final class Engine {
                 // the other Cyrillic language only with the very same keys ("чтобі" -> "чтобы"); a slip and another
                 // language at once is a guess too far ("яндекс" never becomes "індекс")
                 if lang != l.lang && cost > 0 && !otherLangPhrase { continue }
-                if cost <= limit, best == nil || cost < best!.cost { best = (cost, c) } // ties: the checker's order
+                var price = cost * 2
+                // long words take three slips when each is a slip of the fingers: a key pressed twice or its neighbour
+                // hit too, a neighbour key instead, a key missed, two keys swapped ("пониипавет" -> "понимает"),
+                // and only when a key was pressed twice, the surest sign of hurried typing (unknown words stay untouched);
+                // such a guess loses to any guess within the usual slips
+                if cost == limit + 1, lower.count >= 9, Engine.doubles(typed) > Engine.doubles(codes),
+                   Engine.fingerSlips(typed, codes) <= 3 { price = limit * 2 + 1 }
+                if price <= limit * 2 + 1, best == nil || price < best!.cost { best = (price, c) } // ties: the checker's order
             }
         }
+        // a word borrowed from English stays as typed ("таска" is not "тачка", "аппка" is not "папка"), unless the fix
+        // is a common word ("ничео" -> "ничего"), the same English word in Russian ("категори" -> "категория"),
+        // the same keys in the other Cyrillic language ("біть" -> "быть"), or two neighbouring letters swapped ("полсе")
+        if cyrillic, let b = best, b.cost > 0, Anglicism.looks(lower), !Engine.swapped(lower, b.word), !Anglicism.looks(b.word),
+           !langs.contains(where: { Engine.common(b.word, lang: $0) }) { return nil }
+        // two words typed without a space ("неможет", "пишешьчто"): when nothing else fits, or when the only fix
+        // would drop a short word glued on ("атам" -> "там" is "а там", "еслия" -> "если" is "если я")
+        let shape: Int? = best == nil ? 0 : (Substring(best!.word) == lower.dropFirst() ? 1 : (Substring(best!.word) == lower.dropLast() ? -1 : nil))
+        if let sh = shape, let s = splitPlan(word: word, core: core, suffix: suffix, langs: langs, shape: sh) { return (s.delete, s.original, s.fixed) }
         guard let c = best?.word else { return nil }
         return (core.count + suffix.count, core + suffix, c + suffix)
+    }
+
+    /// One of the twenty words macOS offers first for its first two letters: a word everyone types.
+    private static var completionCache: [String: [String]] = [:]
+    static func common(_ w: String, lang: String) -> Bool {
+        let p = String(w.prefix(2)), key = lang + ":" + p
+        if completionCache[key] == nil {
+            completionCache[key] = NSSpellChecker.shared.completions(forPartialWordRange: NSRange(location: 0, length: (p as NSString).length),
+                                                                     in: p, language: lang, inSpellDocumentWithTag: 0) ?? []
+        }
+        return completionCache[key]!.contains(w)
+    }
+
+    /// Two letters next to each other swapped, nothing else ("полсе" / "после").
+    static func swapped(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        guard x.count == y.count else { return false }
+        let diff = (0..<x.count).filter { x[$0] != y[$0] }
+        return diff.count == 2 && diff[1] == diff[0] + 1 && x[diff[0]] == y[diff[1]] && x[diff[1]] == y[diff[0]]
+    }
+
+    /// Short words people often run into the next one without a space: prepositions, conjunctions, pronouns,
+    /// the commonest adverbs and verbs ("неможет", "унас", "потомучто", "оченьважный", "можетбыть").
+    static let glueWords: [String: Set<String>] = [
+        "ru": ["а", "в", "и", "к", "о", "с", "у", "я", "бы", "во", "вы", "да", "до", "же", "за", "из", "ко", "ли", "мы", "на", "не", "ни",
+               "но", "ну", "об", "он", "от", "по", "со", "то", "ты", "что", "как", "так", "это", "этот", "эта", "эти", "все", "всё", "там",
+               "тут", "уже", "еще", "ещё", "она", "они", "оно", "его", "ему", "её", "нет", "для", "при", "без", "под", "над", "про", "мне",
+               "меня", "тебе", "тебя", "нам", "вам", "нас", "вас", "них", "мой", "твой", "наш", "ваш", "вот", "очень", "просто", "может",
+               "можно", "нужно", "надо", "будет", "быть", "есть", "тоже", "также", "потом", "потому", "теперь", "сейчас", "только", "даже",
+               "вообще", "давай", "пока", "если", "чтобы", "когда", "где", "куда", "тогда", "здесь", "перед", "после", "через", "между",
+               "чем", "кто", "или", "был", "была", "были", "было", "раз", "весь", "вся", "сразу", "опять", "почему", "зачем", "сколько"],
+        "uk": ["а", "в", "і", "з", "о", "у", "я", "би", "ви", "до", "же", "за", "із", "ми", "на", "не", "ні", "ну", "об", "по", "та",
+               "те", "то", "ти", "чи", "що", "це", "як", "ще", "так", "все", "вже", "там", "тут", "вона", "вони", "воно", "його", "йому",
+               "її", "мені", "мене", "тобі", "тебе", "нам", "вам", "нас", "вас", "них", "мій", "твій", "наш", "ваш", "для", "при", "без",
+               "під", "над", "про", "ось", "від", "дуже", "просто", "може", "можна", "треба", "буде", "бути", "теж", "також", "потім",
+               "тому", "тепер", "зараз", "тільки", "навіть", "взагалі", "давай", "поки", "якщо", "щоб", "коли", "де", "куди", "тоді",
+               "перед", "після", "через", "між", "ніж", "хто", "або", "був", "була", "були", "було", "одразу", "знову", "чому", "навіщо"],
+    ]
+    static let rightGlue: Set<String> = ["я", "в", "и", "же", "бы", "би", "мне", "мені", "тебе", "тобі", "мы", "ми", "вы", "ви",
+        "ты", "он", "она", "вона", "они", "вони", "что", "що", "это", "це", "не", "здесь", "тут", "тоже", "теж", "также", "також",
+        "быть", "бути", "был", "была", "было", "были", "був", "була", "було", "були", "есть", "уже", "вже", "еще", "ещё", "ще", "все", "всё",
+        "там", "так", "как", "як", "его", "його", "нас", "вас", "нам", "вам", "очень", "дуже", "просто", "сейчас", "зараз", "потом", "потім"]
+    /// Prefixes that are also prepositions: before a verb they make one word ("переставить", "подложку" stays).
+    static let prefixGlue: Set<String> = ["по", "на", "за", "под", "от", "до", "про", "при", "вы", "из", "об", "над", "раз", "с", "у",
+                                           "о", "вз", "пере", "ви", "з", "від", "під", "роз", "со", "без"]
+    static let verbEnds = ["ть", "ти", "ться", "тись", "л", "ла", "ли", "ло", "лся", "лась", "лось", "лись", "ешь", "ет", "ют", "ут",
+                           "ит", "ат", "ят", "ем", "им", "ете", "ите", "ся", "сь", "в", "вши", "нный", "нная", "нное", "нные", "ный",
+                           "ная", "ное", "ные", "ка", "ки", "ку", "кой", "ок", "ние", "ния", "нию", "нием"]
+    static let adjEnds = ["ые", "ый", "ая", "ое", "ого", "ому", "ых", "ым", "ой", "ую", "ий", "ие", "яя", "ее", "ими", "ыми", "і", "а"]
+    static let hyphenTails: Set<String> = ["нибудь", "либо", "небудь", "таки"]
+    static let toHeads: Set<String> = ["как", "кто", "что", "где", "когда", "куда", "какой", "какая", "какие", "какое", "какого", "какую",
+                                       "почему", "зачем", "чей", "чья", "сколько", "откуда", "чего", "кого", "чем", "кем"]
+
+    /// Two words typed without a space between them: one of them a short common word, the other a real word.
+    /// shape 1: only the first letter as a word ("атам"), -1: only the last one ("еслия"), 0: any place.
+    func splitPlan(word: String, core: String, suffix: String, langs: [String], shape: Int = 0) -> (delete: Int, original: String, fixed: String)? {
+        let lower = core.lowercased()
+        let a = Array(lower)
+        guard a.count >= 4, a.count <= 30, core == lower else { return nil }
+        var best: (score: Int, left: String, right: String)? = nil
+        for lang in langs {
+            let glue = Engine.glueWords[lang] ?? []
+            for i in 1..<a.count {
+                if shape == 1 && i != 1 || shape == -1 && i != a.count - 1 { continue }
+                let left = String(a[..<i]), right = String(a[i...])
+                let lg = glue.contains(left)
+                // on the right only words that often follow without a space ("если я", "думаю в", "хочется не");
+                // never "с" (English plural: "драфтс"), "ли", "на", "но" ("френдли", "уебищно")
+                var rg = Engine.rightGlue.contains(right)
+                // a single letter on the right only when the checker itself drops it ("еслия" -> "если")
+                if right.count == 1 { rg = rg && left.count >= 4 && shape == -1 }
+                guard lg || rg || Engine.hyphenTails.contains(right) else { continue }
+                func real(_ w: String) -> Bool { Engine.meant(w, lang: lang) && Spell.plain(w, lang: lang) && w.count >= 2 }
+                if lg && !rg {
+                    guard right.count >= 3, real(right) else { continue }
+                    // a prefix before a verb or a noun made from one is one word ("переставить", "подложка")
+                    if Engine.prefixGlue.contains(left) && Engine.verbEnds.contains(where: { right.hasSuffix($0) }) { continue }
+                    // "не" and "ни" join adjectives ("недешевые"); "ни" only before a common word ("николь" stays)
+                    if (left == "не" || left == "ни") && Engine.adjEnds.contains(where: { right.hasSuffix($0) }) && right.count >= 4 { continue }
+                    if left == "ни" && !Engine.common(right, lang: lang) { continue }
+                    // a long prefix before a noun is mostly one word ("подкатегории", "сооснователя"); a single letter
+                    // goes off only before a common word or when the checker itself drops it ("атам" -> "а там")
+                    if (Engine.prefixGlue.contains(left) && left.count >= 2 && !["по", "на", "за", "до", "не"].contains(left)
+                        || left.count == 1 && shape == 0) && !Engine.common(right, lang: lang) { continue }
+                } else if rg && !lg {
+                    guard left.count >= 2, real(left) || Engine.hyphenTails.contains(right) else { continue }
+                } else if !lg && !rg {
+                    guard Engine.hyphenTails.contains(right), real(left) else { continue }
+                }
+                let score = min(left.count, right.count) + (lg && rg ? 5 : 0)
+                if best == nil || score > best!.score { best = (score, left, right) }
+            }
+        }
+        guard let b = best else { return nil }
+        let hyphen = Engine.hyphenTails.contains(b.right) || (b.right == "то" && Engine.toHeads.contains(b.left))
+        return (core.count + suffix.count, core + suffix, b.left + (hyphen ? "-" : " ") + b.right + suffix)
     }
 
     /// Wrong layout and a slip at once ("ghbdtm" -> "привет"): the word is nothing in its layout,
@@ -473,6 +593,8 @@ final class Engine {
         guard word.count == last.count, word.count >= 4, word.count <= 30,
               word.allSatisfy({ $0.isLetter }),
               !Spell.isWord(word, lang: src.lang), !keep(word) else { return nil }
+        // a word borrowed from English and typed in Cyrillic on purpose ("пушь", "аякс") is not a Latin word with a slip
+        if (src.lang == "ru" || src.lang == "uk") && Anglicism.looks(word) { return nil }
         let typed = keys[last].map { $0.code }
         let limit = word.count >= 8 ? 2 : 1
         var best: (cost: Int, word: String, layout: Layout)? = nil
@@ -558,6 +680,35 @@ final class Engine {
             }
         }
         return d[a.count][b.count]
+    }
+
+    static func doubles(_ a: [UInt16]) -> Int { a.count < 2 ? 0 : (1..<a.count).filter { a[$0] == a[$0 - 1] }.count }
+
+    /// Edit distance that counts only slips of the fingers: an extra key equal or next to a key typed beside it,
+    /// a missed key, a neighbour key instead of the right one, two keys swapped. Anything else costs 9.
+    static func fingerSlips(_ a: [UInt16], _ b: [UInt16]) -> Int {
+        if a.isEmpty || b.isEmpty { return 9 }
+        var d = Array(repeating: Array(repeating: 99, count: b.count + 1), count: a.count + 1)
+        d[0][0] = 0
+        for i in 0...a.count {
+            for j in 0...b.count {
+                if i == 0 && j == 0 { continue }
+                var v = 99
+                if i > 0 { // a[i-1] typed but not meant
+                    let prev = i > 1 ? a[i - 2] : nil, next = i < a.count ? a[i] : nil
+                    let near = [prev, next].contains { $0 != nil && ($0 == a[i - 1] || neighbours($0!, a[i - 1])) }
+                    v = min(v, d[i - 1][j] + (near ? 1 : 9))
+                }
+                if j > 0 { v = min(v, d[i][j - 1] + 1) } // a key missed
+                if i > 0, j > 0 {
+                    let sub = a[i - 1] == b[j - 1] ? 0 : (neighbours(a[i - 1], b[j - 1]) ? 1 : 9)
+                    v = min(v, d[i - 1][j - 1] + sub)
+                    if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { v = min(v, d[i - 2][j - 2] + 1) }
+                }
+                d[i][j] = v
+            }
+        }
+        return min(d[a.count][b.count], 9)
     }
 
     /// The checker's guesses in order of likelihood: lower-case words only (no names, no case-only changes).
@@ -658,7 +809,7 @@ enum Spell {
     }
 }
 
-// MARK: words no dictionary knows ("yjnfhbpfwbz" typed on the Latin layout is "нотаризация", missing from the macOS lists)
+// MARK: words no dictionary knows (owner, 2026-12-17: "нотаризация" typed on the Latin layout stayed as "yjnfhbpfwbz")
 
 /// How often two letters stand side by side in the words of a language (Resources/bigrams_<lang>.txt, built by
 /// tools/bigrams.py from the macOS word lists; ^ is the start of a word, $ its end).
@@ -725,7 +876,7 @@ enum Ngram {
 extension Engine {
     /// A word no dictionary has, typed on the Latin layout: its letters are impossible in English and read as
     /// a word in Cyrillic ("yjnfhbpfwbz" -> "нотаризация"). Latin to Cyrillic only: unknown English words typed
-    /// on the Cyrillic layout are too rare and the guess too loose. Tested on thousands of real chat messages: no English or
+    /// on the Cyrillic layout are too rare and the guess too loose. Tested on the owner's own messages: no English or
     /// technical word (nginx, struct, https, mkdir) is touched.
     func unknownWordTarget(_ word: String, from src: Layout, range: Range<Int>) -> Layout? {
         guard src.lang == "en", word.count >= 5, word.count == range.count, word.allSatisfy({ $0.isLetter }),
@@ -751,7 +902,7 @@ extension Engine {
     }
 }
 
-// MARK: punctuation
+// MARK: punctuation (owner, 2026-12-17: "запятые и точки поможем, и тире, двоеточия ставить, вопрос знак")
 // Commas before the conjunctions that always take one, a space after a comma typed without it, no space before
 // a comma, a dash for a hyphen standing alone, a period or a comma typed on the Cyrillic letter of its Latin key,
 // a capital after the end of a sentence and a question mark on questions sent with Return. Cyrillic text only where
@@ -760,7 +911,7 @@ extension Engine {
 extension Engine {
     static func cyrillic(_ s: String) -> Bool { s.unicodeScalars.contains { (0x400...0x4FF).contains($0.value) } }
 
-    // MARK: Russian and Ukrainian in one phrase ("як твои справі", "а чого ті не выправляешь")
+    // MARK: Russian and Ukrainian in one phrase (2026-12-17: "як твои справі", "а чого ті не выправляешь")
 
     func remember(_ text: String) {
         let w = Engine.core(text).lowercased()
