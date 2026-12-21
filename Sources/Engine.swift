@@ -517,7 +517,7 @@ final class Engine {
         if word[..<r.lowerBound].contains(where: { $0.isLetter || $0.isNumber }) { return nil }
         let lower = core.lowercased()
         if Spell.isWord(core, lang: l.lang) || keep(core) { return nil }
-        // a capital letter means a name, a brand or an abbreviation (Боровой, iPhone, SEO): never touched
+        // a capital letter means a name, a brand or an abbreviation (Anna, iPhone, SEO): never touched
         if core != lower { return nil }
         if fragment { return nil }
         // a Latin word inside a Russian or Ukrainian phrase is a name or a term, whatever the dictionary says of it
@@ -961,7 +961,7 @@ enum Common3 {
     }
 }
 
-// MARK: words no dictionary knows (owner, 2026-12-17: "нотаризация" typed on the Latin layout stayed as "yjnfhbpfwbz")
+// MARK: words no dictionary knows ("нотаризация" typed on the Latin layout stayed as "yjnfhbpfwbz")
 
 /// How often two letters stand side by side in the words of a language (Resources/bigrams_<lang>.txt, built by
 /// tools/bigrams.py from the macOS word lists; ^ is the start of a word, $ its end).
@@ -1028,7 +1028,7 @@ enum Ngram {
 extension Engine {
     /// A word no dictionary has, typed on the Latin layout: its letters are impossible in English and read as
     /// a word in Cyrillic ("yjnfhbpfwbz" -> "нотаризация"). Latin to Cyrillic only: unknown English words typed
-    /// on the Cyrillic layout are too rare and the guess too loose. Tested on the owner's own messages: no English or
+    /// on the Cyrillic layout are too rare and the guess too loose. Tested on real messages: no English or
     /// technical word (nginx, struct, https, mkdir) is touched.
     func unknownWordTarget(_ word: String, from src: Layout, range: Range<Int>) -> Layout? {
         guard src.lang == "en", word.count >= 5, word.count == range.count, word.allSatisfy({ $0.isLetter }),
@@ -1054,7 +1054,7 @@ extension Engine {
     }
 }
 
-// MARK: punctuation (owner, 2026-12-17: "запятые и точки поможем, и тире, двоеточия ставить, вопрос знак")
+// MARK: punctuation
 // Commas before the conjunctions that always take one, a space after a comma typed without it, no space before
 // a comma, a dash for a hyphen standing alone, a period or a comma typed on the Cyrillic letter of its Latin key,
 // a capital after the end of a sentence and a question mark on questions sent with Return. Cyrillic text only where

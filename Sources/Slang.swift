@@ -310,7 +310,7 @@ enum Profanity {
 
 /// Words people borrow from English and write in Cyrillic ("таска", "фейл", "засетапить", "рилсы", "ишью"): the dictionaries
 /// lack most of them, and one slip away there is often a real word ("тачка", "файл", "заступить", "рисы"), so the typo fix
-/// used to "correct" them (owner, 2026-12-19: "исправляет часто англицизмы"). A word whose root, read the ways Russian and
+/// used to "correct" them. A word whose root, read the ways Russian and
 /// Ukrainian spell English sounds, is a known English word is left as typed.
 enum Anglicism {
     /// Cyrillic letters (and letter pairs) -> English spellings, each with a price: the plain reading costs 0.
