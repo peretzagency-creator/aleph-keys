@@ -70,20 +70,33 @@ if args.count >= 4, args[1] == "--type" {
     let app = App()
     app.engine.refreshLayouts()
     guard let start = Layouts.enabled().first(where: { $0.id == args[2] }) else { print("no layout \(args[2])"); exit(1) }
-    var map: [Character: (UInt16, UInt32)] = [:]
-    for mods: UInt32 in [0, 2] {
-        for code: UInt16 in 0..<128 {
-            let s = start.string(key: code, mods: mods)
-            if s.count == 1, let c = s.first, map[c] == nil { map[c] = (code, mods) }
+    func keysOf(_ l: Layout) -> [Character: (UInt16, UInt32)] {
+        var map: [Character: (UInt16, UInt32)] = [:]
+        for mods: UInt32 in [0, 2] {
+            for code: UInt16 in 0..<128 {
+                let s = l.string(key: code, mods: mods)
+                if s.count == 1, let c = s.first, map[c] == nil { map[c] = (code, mods) }
+            }
         }
+        return map
     }
+    // in a phrase: ① ② ③ = the person switches to English, Russian, Ukrainian by hand; ⌫ = Backspace
+    let hand: [Character: String] = ["①": "en", "②": "ru", "③": "uk"]
     for phrase in args[3...] {
+        var map = keysOf(start)
         Typist.dry = ""
         Layouts.forced = start
         app.engine.reset()
         app.engine.forgetForTest()
         app.engine.forgetPhrase()
         for ch in phrase {
+            if let to = hand[ch], let l = Layouts.enabled().first(where: { $0.lang == to }) { Layouts.forced = l; map = keysOf(l); continue }
+            if ch == "⌫" {
+                let ev = CGEvent(keyboardEventSource: nil, virtualKey: 51, keyDown: true)!
+                ev.flags = []
+                if !app.handle(type: .keyDown, event: ev), !Typist.dry!.isEmpty { Typist.dry!.removeLast() }
+                continue
+            }
             let (code, mods): (UInt16, UInt32) = ch == " " ? (49, 0) : (ch == "\n" ? (36, 0) : (ch == "↵" ? (36, 2) : (map[ch] ?? (0xFFFF, 0))))
             if code == 0xFFFF { print("cannot type «\(ch)»"); continue }
             let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)!
@@ -212,6 +225,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Slang.migrateFromRozkladka()
+        engine.forgetKnownNames()
         LoginItem.refresh()
         engine.refreshLayouts()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -408,7 +422,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isSpace = code == 49
         let mark = punct ? engine.punctMark() : nil
         var touched = false, fixedWord = false
-        if punct {
+        // the person has just corrected our fix by hand: this word stays exactly as typed
+        let hands = engine.leaveAlone()
+        if punct, !hands {
             if engine.spaceFix() { touched = true; Diag.log("punct: space after a sign") }
             // a one-slip typo of the whole word wins ("поставб" -> "поставь", "Мнею" -> "Меню")
             if engine.typoPlan() == nil, engine.comboPlan() == nil, engine.endKeyFix(space: isSpace) { touched = true; Diag.log("punct: sign from its Latin key") }
@@ -424,7 +440,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return (m.delete, m.original, m.fixed, nil) // the spelling only: the keyboard stays as the person set it
         }
         var fix: (delete: Int, original: String, fixed: String, target: Layout?)? = nil
-        if let m = mixFix() {
+        if hands {
+            // nothing to fix
+        } else if let m = mixFix() {
             fix = m; Diag.log("phrase language fix")
         } else if let p = engine.autoPlan() {
             Diag.log("auto fix -> \(p.target.mark)")

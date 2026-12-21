@@ -1,0 +1,7 @@
+# The commonest three-letter English words: a swap of two letters is fixed into one of these only ("teh" -> "the").
+act add age ago aim air all and any are arm art ask bad bag bar bed bet big bit box boy bus but buy can car
+cat cup cut dad day did dog dry due ear eat ect egg end err eye fan far fee few fit fix fly for fun gas get
+got guy had has hat her hey him his hit hot how ice ill ink its job key kid law lay led leg let lie log lot
+low mad man map met mix mom nah net new nor not now odd off oil old one our out own pay pen per pop put ran
+raw red rid row run sad sat saw say sea see set she sir sit six sky son sun tab tag tap tax tea ten the tie
+tip toe ton too top try two use via war was way web wet who why win won yep yes yet you

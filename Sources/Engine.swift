@@ -35,6 +35,21 @@ final class Engine {
     /// What each recent fix replaced (lowercased), with the time: the same word typed again soon after means "leave it".
     private var recentFixes: [String: Date] = [:]
 
+    /// Once after 1.1.8: a brand or a term typed on the Cyrillic layout ("дупщ") was put here while the app did not know it.
+    func forgetKnownNames() {
+        guard !UserDefaults.standard.bool(forKey: "names118"), let en = Layouts.enabled().first(where: { $0.lang == "en" }) else { return }
+        let junk = ignored.filter { w in
+            guard Engine.cyrillic(w), !["ru", "uk"].contains(where: { Spell.isWord(w, lang: $0) }) else { return false }
+            return Layouts.enabled().filter { $0.lang == "ru" || $0.lang == "uk" }.contains { l in
+                let m = Engine.keyMap(l)
+                return Names.has(w.map { m[$0].map { en.string(key: $0, mods: 0) } ?? "?" }.joined(), lang: "en")
+            }
+        }
+        ignored.subtract(junk)
+        UserDefaults.standard.set(Array(ignored.sorted()), forKey: "ignored")
+        UserDefaults.standard.set(true, forKey: "names118")
+    }
+
     func ignore(_ w: String) {
         let l = w.lowercased()
         guard !l.isEmpty, !ignored.contains(l) else { return }
@@ -43,7 +58,7 @@ final class Engine {
         UserDefaults.standard.set(Array(ignored.sorted().suffix(2000)), forKey: "ignored")
     }
     /// Typing test: every phrase starts with nothing remembered.
-    func forgetForTest() { recentFixes = [:]; ignored = []; lastTypo = nil }
+    func forgetForTest() { recentFixes = [:]; ignored = []; lastTypo = nil; spaceLayout = nil; handSwitched = false; latinRun = 0 }
     func noteFixed(_ original: String) {
         let now = Date()
         recentFixes = recentFixes.filter { now.timeIntervalSince($0.value) < 180 }
@@ -71,6 +86,40 @@ final class Engine {
     func reset() {
         keys.removeAll()
         cycle = nil
+        ghost = nil; glued = nil; fragment = false; rejected = false; autoStart = nil
+    }
+
+    // MARK: the person's own hand (1.1.8: "упрямо названия брендов начинает менять")
+
+    /// What our last fix left right before the cursor ("asks "), while nothing was typed after it.
+    private var ghost: (text: String, fixed: String)? = nil
+    /// The word being typed goes on from what is left of our fix: "as" + "us".
+    private var glued: (head: String, fixed: String)? = nil
+    /// The word being typed may go on from text we know nothing about (it was deleted into with Backspace).
+    private var fragment = false
+    /// The last fix was deleted by hand: the word typed instead of it is meant exactly so.
+    private var rejected = false
+    private var autoStart: (index: Int, at: Date)? = nil
+    /// The layout at the last space: another one at the next letter means the person switched it.
+    private var spaceLayout: (id: String, at: Date)? = nil
+    private var handSwitched = false
+    /// Latin words in a row, to tell a name inside a Russian or Ukrainian phrase from an English phrase.
+    private var latinRun = 0
+
+    func noteSpace(_ id: String) { spaceLayout = (id, Date()) }
+
+    /// The finished word is the person's correction of our fix: leave it alone, and remember it for good.
+    func leaveAlone() -> Bool {
+        defer { glued = nil; rejected = false }
+        guard let r = words().last else { return false }
+        let w = text(r)
+        if let g = glued {
+            let whole = Engine.core(g.head + w)
+            if !whole.isEmpty, whole.lowercased() != Engine.core(g.fixed).lowercased() { ignore(whole); Diag.log("corrected by hand: remembered") }
+            return true
+        }
+        if rejected { _ = keep(w); return true }
+        return false
     }
 
     func refreshLayouts() {
@@ -92,7 +141,22 @@ final class Engine {
         }
         switch code {
         case 51: // backspace
-            if flags.contains(.maskAlternate) { reset() } else if !keys.isEmpty { keys.removeLast() }
+            if flags.contains(.maskAlternate) { reset(); return }
+            if keys.isEmpty {
+                if let g = ghost, !g.text.isEmpty {
+                    ghost!.text.removeLast()
+                    if ghost!.text.isEmpty { ghost = nil; rejected = true }
+                } else if let g = glued, !g.head.isEmpty {
+                    glued!.head.removeLast()
+                    if glued!.head.isEmpty { glued = nil; rejected = true }
+                } else { fragment = true }
+                return
+            }
+            keys.removeLast()
+            if let a = autoStart, keys.count <= a.index {
+                if Date().timeIntervalSince(a.at) < 30 { rejected = true }
+                autoStart = nil
+            }
             return
         case 36, 48, 76, 53, 117, 115, 119, 116, 121, 123, 124, 125, 126:
             reset(); return // Enter, Tab, Esc, Delete, Home/End, Page keys, arrows
@@ -104,6 +168,14 @@ final class Engine {
         let text = current.string(key: code, mods: mods)
         guard let scalar = text.unicodeScalars.first, scalar.value >= 0x20, scalar.value != 0x7F else {
             reset(); return // function keys and the like
+        }
+        if keys.isEmpty, let g = ghost {
+            if let c = g.text.last, c != " ", text != " " { glued = (String(g.text.split(separator: " ").last ?? ""), g.fixed) }
+            ghost = nil
+        }
+        if code == 49 { noteSpace(current.id); fragment = false; glued = nil; rejected = false }
+        else if keys.isEmpty || keys.last!.isSpace {
+            handSwitched = spaceLayout.map { $0.id != current.id && Date().timeIntervalSince($0.at) < 20 } ?? false
         }
         keys.append(Key(code: code, mods: mods, layoutID: current.id))
         if keys.count > 400 { keys.removeFirst(keys.count - 400) }
@@ -257,17 +329,30 @@ final class Engine {
         return nil
     }
 
+    /// "Ь.Ф", "Ь?Ф" -> "M&A", "И2И" -> "B2B": a term with a sign or a digit, exactly as the list has it.
+    func termPlan(_ word: String, _ last: Range<Int>, _ src: Layout) -> (start: Int, target: Layout)? {
+        guard src.lang != "en", word.count >= 2, word.count <= 8, !handSwitched, !keep(word),
+              let en = uniqueByLang(Layouts.enabled()).first(where: { $0.lang == "en" }) else { return nil }
+        let dst = text(last, in: en).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?/"))
+        // "&" shares its key with a period on the Russian layout: "К.В" are initials, "Ь.Ф" are not
+        if dst.contains("&"), word.dropLast().contains("."), !["m&a", "p&l", "q&a", "s&p", "h&m", "at&t"].contains(dst.lowercased()) { return nil }
+        return Names.signed.contains(dst.lowercased()) ? (last.lowerBound, en) : nil
+    }
+
     func autoPlan() -> (start: Int, target: Layout)? {
         guard let lastKey = keys.last, !lastKey.isSpace else { return nil }
         let words = words()
         guard let last = words.last, let src = layout(lastKey.layoutID), Layouts.languages.contains(src.lang) else { return nil }
         let word = text(last)
         if let p = setPhrasePlan(words, src) { return p }
+        if let p = termPlan(word, last, src) { return p }
         let letters = word.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
         guard letters >= 2, word.count <= 40 else { return nil }
         if word.rangeOfCharacter(from: CharacterSet.decimalDigits) != nil { return nil }
         if word.contains(where: { "@/\\_:#$%^&*=+<>|~".contains($0) }) && src.lang == "en" { return nil } // code, mail, links
         if keep(word) { return nil }
+        // the layout was switched by hand for this very word: a short one is what the person wanted ("в kfc", "5 usd")
+        if handSwitched, letters <= 4 { return nil }
         if Engine.meant(word, lang: src.lang) {
             // a word of both languages ("ще" / "it") follows the phrase's other language: "make ще" -> "make it"
             let ws = self.words()
@@ -276,6 +361,8 @@ final class Engine {
             let prev = text(ws[ws.count - 2])
             let dst = text(last, in: prevLayout)
             guard Spell.hasLetters(prev), Spell.isWord(prev, lang: prevLayout.lang),
+                  // a brand or a term lives in any phrase: it says nothing about the next word ("asus ще")
+                  !(prevLayout.lang == "en" && Names.has(Engine.core(prev).lowercased(), lang: "en")),
                   !Spell.isWord(text(ws[ws.count - 2], in: src), lang: src.lang),
                   dst != word, Spell.hasLetters(dst), Engine.plausible(source: word, target: dst, lang: prevLayout.lang),
                   Spell.isWord(dst, lang: prevLayout.lang), prevLayout.lang != "en" || KnownEnglish.has(dst),
@@ -290,6 +377,14 @@ final class Engine {
             let dst = text(last, in: t)
             guard dst != word, Spell.hasLetters(dst), Engine.plausible(source: word, target: dst, lang: t.lang),
                   Spell.isWord(dst, lang: t.lang), t.lang != "en" || KnownEnglish.has(dst) else { continue }
+            if t.lang == "en", src.lang == "ru" || src.lang == "uk" {
+                // two letters inside a Russian or Ukrainian phrase are a shortening ("20 шт" is not "20 in", "на ру" not "на he")
+                if letters <= 2, inCyrillicPhrase { continue }
+                // three that read as a syllable are one too ("сек" is not "ctr", "каз" not "rfp"); "дщш" is "loi"
+                if letters == 3, Names.has(Engine.core(dst).lowercased(), lang: "en"), Ngram.wordlike(Engine.core(word).lowercased(), lang: src.lang) { continue }
+            }
+            // three Latin letters are an abbreviation more often than a rare word ("kfc" is not "лас", "ltd" not "дев")
+            if src.lang == "en", letters == 3, !Common3.has(dst, lang: t.lang) { continue }
             // Hebrew, Greek, Arabic come from frequency lists with noise in the tail: frequent words only,
             // and never when the word is just a typo in its own language ("teh" stays English)
             if Lexicon.covers(t.lang) {
@@ -339,7 +434,8 @@ final class Engine {
         if letters.count <= 2 && !commonShort(String(letters), lang: lang)
             && !(lang == "en" && Engine.twoLetterEN.contains(String(letters).lowercased())) { return false }
         if letters.count <= 3 && source == source.uppercased() && source != source.lowercased() {
-            return abbreviations[lang]?.contains(letters.lowercased()) ?? false
+            return abbreviations[lang]?.contains(letters.lowercased()) == true
+                || (lang == "en" && letters.count == 3 && Names.has(letters.lowercased(), lang: "en"))
         }
         return true
     }
@@ -348,7 +444,8 @@ final class Engine {
     static let abbreviations: [String: Set<String>] = [
         "en": ["seo", "crm", "erp", "api", "url", "ceo", "cto", "cfo", "coo", "php", "css", "js", "ui", "ux", "ai", "ok", "usa", "uk", "eu",
                "faq", "pdf", "pr", "hr", "it", "pm", "qa", "sql", "aws", "mvp", "kpi", "roi", "smm", "ppc", "cms", "llm", "ios", "mac", "vpn", "dns", "ssl",
-               "ml", "dl", "ar", "vr", "gpu", "cpu", "ssd", "hdd", "usb", "hdmi", "nas", "saas", "b2b", "b2c"],
+               "ml", "dl", "ar", "vr", "gpu", "cpu", "ssd", "hdd", "usb", "hdmi", "nas", "saas", "b2b", "b2c",
+               "spa", "sow", "soc", "gap", "arm", "sap", "sla", "nda", "dma", "act", "ace"],
         "ru": ["сша", "ооо", "смм", "сео", "ии", "тз", "пк", "ес", "рф", "оаэ", "смс", "вуз", "фио", "ип", "мфо", "жкх", "гибдд"],
         "uk": ["сша", "тов", "фоп", "смм", "сео", "ші", "тз", "пк", "єс", "оае", "смс", "зсу", "пдв", "єдрпоу"],
     ]
@@ -388,12 +485,14 @@ final class Engine {
             order.append(l.id)
         }
         cycle = Cycle(start: start, order: order, position: 0, at: Date(), autoWord: word)
+        autoStart = (words().last!.lowerBound, Date())
         noteFixed(word)
     }
 
     /// Record a space that we type ourselves (after an automatic fix), keeping the cycle alive.
     func appendSpace(layoutID: String) {
         keys.append(Key(code: 49, mods: 0, layoutID: layoutID))
+        noteSpace(layoutID)
     }
 
 
@@ -420,6 +519,9 @@ final class Engine {
         if Spell.isWord(core, lang: l.lang) || keep(core) { return nil }
         // a capital letter means a name, a brand or an abbreviation (Боровой, iPhone, SEO): never touched
         if core != lower { return nil }
+        if fragment { return nil }
+        // a Latin word inside a Russian or Ukrainian phrase is a name or a term, whatever the dictionary says of it
+        if l.lang == "en", inCyrillicPhrase { return nil }
         // a Russian word typed on the Ukrainian layout (and back) is not a typo
         // (only languages of the same script: the English checker passes any Cyrillic word)
         let same = Layouts.sameScript(core)
@@ -452,6 +554,8 @@ final class Engine {
                 var b = a
                 b.swapAt(i, i + 1)
                 let w = String(b)
+                // English abbreviations are three letters too ("cta" is not "cat"): only the commonest words there
+                if l.lang == "en" && !Common3.has(w, lang: "en") { continue }
                 if langs.contains(where: { Spell.isWord(w, lang: $0) }) { found.insert(w) }
             }
             var pick = found.count == 1 ? found.first : nil
@@ -462,6 +566,11 @@ final class Engine {
             return (core.count + suffix.count, core + suffix, w + suffix)
         }
 
+        // "коечто", "коекак", "будьщо": the particle in front, always with a hyphen
+        for (head, tails) in ["кое": Engine.koeTails, "кой": ["что", "кто", "как"], "будь": Engine.budTails] where lower.hasPrefix(head) {
+            let rest = String(lower.dropFirst(head.count))
+            if tails.contains(rest) { return (core.count + suffix.count, core + suffix, head + "-" + rest + suffix) }
+        }
         // "както", "гдето", "ктонибудь": a pronoun and its particle, always with a hyphen
         for tail in ["нибудь", "небудь", "либо", "то"] where lower.hasSuffix(tail) {
             let head = String(lower.dropLast(tail.count))
@@ -614,8 +723,8 @@ final class Engine {
               Layouts.languages.contains(src.lang), let last = words().last,
               keys[last].allSatisfy({ $0.layoutID == lastKey.layoutID }) else { return nil }
         let word = text(last)
-        guard word.count == last.count, word.count >= 4, word.count <= 30,
-              word.allSatisfy({ $0.isLetter }),
+        guard word.count == last.count, word.count >= 5, word.count <= 30,
+              word.allSatisfy({ $0.isLetter }), !fragment,
               !Spell.isWord(word, lang: src.lang), !keep(word) else { return nil }
         // a word borrowed from English and typed in Cyrillic on purpose ("пушь", "аякс") is not a Latin word with a slip
         if (src.lang == "ru" || src.lang == "uk") && Anglicism.looks(word) { return nil }
@@ -753,6 +862,8 @@ final class Engine {
     func noteTypo(original: String, fixed: String) {
         reset()
         lastTypo = Typo(original: original, fixed: fixed, at: Date())
+        ghost = (fixed + " ", fixed)
+        if let id = Layouts.current()?.id { noteSpace(id) }
         noteFixed(original)
     }
 
@@ -830,6 +941,23 @@ enum Spell {
         let r = NSSpellChecker.shared.checkSpelling(of: s.lowercased(), startingAt: 0, language: lang, wrap: false,
                                                     inSpellDocumentWithTag: 0, wordCount: nil)
         return r.location == NSNotFound
+    }
+}
+
+/// Three-letter words people really write (Resources/common3_<lang>.txt): the only ones a three-letter abbreviation may
+/// be taken for.
+enum Common3 {
+    static let words: [String: Set<String>] = {
+        var out: [String: Set<String>] = [:]
+        for lang in ["en", "ru", "uk"] {
+            if let url = Bundle.main.url(forResource: "common3_\(lang)", withExtension: "txt") { out[lang] = Slang.read(url) }
+        }
+        return out
+    }()
+    static func has(_ w: String, lang: String) -> Bool {
+        let l = Engine.core(w).lowercased()
+        guard l.count == 3, let set = words[lang] else { return true } // the other languages have their own rule
+        return set.contains(l) || Slang.userWords().contains(l) || Slang.words[lang]?.contains(l) == true
     }
 }
 
@@ -939,12 +1067,15 @@ extension Engine {
 
     func remember(_ text: String) {
         let w = Engine.core(text).lowercased()
+        if !w.isEmpty { latinRun = Engine.cyrillic(w) ? 0 : latinRun + 1 }
         guard !w.isEmpty, Engine.cyrillic(w), w.allSatisfy({ $0.isLetter || "'ʼ’".contains($0) }) else { return }
         recent.append((w, Engine.cyrLang(w), Date()))
         if recent.count > 8 { recent.removeFirst(recent.count - 8) }
     }
     /// A message sent (plain Return) or a test phrase: the next words start a new phrase.
-    func forgetPhrase() { recent.removeAll() }
+    func forgetPhrase() { recent.removeAll(); latinRun = 0 }
+    /// Russian or Ukrainian words in the phrase so far, and not a long run of English after them.
+    var inCyrillicPhrase: Bool { !fresh.isEmpty && latinRun < 4 }
     private var fresh: [(word: String, lang: String, at: Date)] { recent.filter { Date().timeIntervalSince($0.at) < 300 } }
     /// The language the phrase is clearly in so far: words only it has (a word with its own letters counts twice,
     /// "привіт"), at least two, and not one only the other language has. One word is not enough: "Цена від 10".
@@ -1021,11 +1152,14 @@ extension Engine {
     /// Ukrainian typed with Russian spelling inside a Ukrainian phrase (and Russian with Ukrainian in a Russian one):
     /// "як твои справі" -> "як твої справи", "а чого ті не выправляешь" -> "а чого ти не виправляєш", "а ти где" -> "а ты где".
     func mixPlan() -> (delete: Int, original: String, fixed: String, lang: String)? {
-        guard let p = phraseLang(), let lastKey = keys.last, !lastKey.isSpace else { return nil }
+        guard let lastKey = keys.last, !lastKey.isSpace else { return nil }
         let ws = words()
         guard let last = ws.last else { return nil }
         let word = text(last)
         let core = Engine.core(word)
+        // "еслі" is Russian "если" typed on the Ukrainian layout, whatever stands around it (no Ukrainian word)
+        let clear = phraseLang()
+        guard let p = clear ?? (core.lowercased() == "еслі" ? "ru" : nil) else { return nil }
         guard word.count == last.count, !core.isEmpty, core.count <= 25, Engine.cyrillic(core),
               let r = word.range(of: core), word[..<r.lowerBound].isEmpty, !keep(core) else { return nil }
         let suffix = String(word[r.upperBound...])
@@ -1041,7 +1175,8 @@ extension Engine {
             let twin = Engine.keyTwin(lower, to: p)
             if twin != lower, Engine.meant(twin, lang: p) { return nil }
             // only a real word of the other language ("твои", "ты", "ти"); a word of neither is the typo fix's ("иони" -> "они")
-            guard Engine.meant(lower, lang: p == "uk" ? "ru" : "uk") else { return nil }
+            // or a Russian one with a Ukrainian letter Russian does not have ("еслі", "спісок" -> "если", "список")
+            guard Engine.meant(lower, lang: p == "uk" ? "ru" : "uk") || (p == "ru" && lower.contains(where: { "іїє".contains($0) })) else { return nil }
             if let v = Engine.respell(lower, to: p) { fixed = v }
         } else if p == "uk", lower.count >= 4, lower.hasSuffix("і"), let prev = fresh.last?.word, Engine.pluralBefore.contains(prev) {
             let v = String(lower.dropLast()) + "и"
@@ -1084,6 +1219,77 @@ extension Engine {
                "перед", "над", "под", "между", "без", "после", "вместо", "кроме", "среди", "около", "ради", "у",
                "через", "насчет", "насчёт"],
     ]
+    /// Words that never take a comma between them and "что", "если" ("пока что", "ты что", "это что", "особенно если").
+    static let noCommaAsk: [String: Set<String>] = [
+        "ru": ["я", "ты", "он", "она", "оно", "мы", "вы", "они", "это", "ещё", "еще", "пока", "разве", "почти", "особенно", "будто",
+               "словно", "тоже", "уже", "кое", "кой", "кто", "чуть", "едва", "просто", "сначала", "теперь", "сейчас", "тогда", "есть"],
+        "uk": ["я", "ти", "він", "вона", "воно", "ми", "ви", "вони", "це", "ще", "поки", "хіба", "майже", "особливо", "наче", "ніби",
+               "мов", "теж", "вже", "будь", "хтозна", "казна", "бозна", "невідь", "кое", "хто", "ледь", "просто", "спочатку", "тепер",
+               "зараз", "тоді", "є", "абищо"],
+    ]
+    static let asking: Set<String> = ["что", "если", "що", "якщо"]
+
+    // MARK: hyphens between words typed apart (1.1.8: "кое что" became "кое, что")
+
+    static let koeTails: Set<String> = ["что", "чего", "чему", "чем", "кто", "кого", "кому", "кем", "как", "где", "куда", "когда", "откуда",
+        "какой", "какая", "какое", "какие", "какого", "какую", "каких", "каким", "какому", "какими", "чей", "чья", "чьё", "чьи"]
+    static let budTails: Set<String> = ["що", "чого", "чому", "чим", "хто", "кого", "кому", "ким", "де", "куди", "коли", "звідки",
+        "який", "яка", "яке", "які", "якого", "якої", "якому", "якій", "яким", "якою", "яких", "якими", "яку", "чий", "чия", "чиє", "чиї"]
+    /// First word -> what follows it through a hyphen.
+    static let hyphenHeads: [String: [String: Set<String>]] = [
+        "ru": ["кое": koeTails, "кой": ["что", "кто", "как"], "из": ["за", "под"], "все": ["таки"], "всё": ["таки"], "опять": ["таки"],
+               "довольно": ["таки"], "прямо": ["таки"], "во": ["первых", "вторых"], "в": ["третьих", "четвертых", "четвёртых", "пятых"]],
+        "uk": ["будь": budTails, "казна": budTails.union(["як"]), "хтозна": budTails.union(["як"]), "бозна": budTails.union(["як"]),
+               "все": ["таки"], "усе": ["таки"], "з": ["за", "під", "над", "поміж"], "із": ["за", "під"], "по": ["перше", "друге", "третє", "четверте", "п'яте"]],
+    ]
+    /// The particle after a pronoun or an adverb: "кто нибудь", "где то". Not "чем то": "лучше, чем то".
+    static let toAfter: Set<String> = Set(["как", "кто", "кого", "кому", "кем", "что", "чего", "чему", "где", "когда", "куда", "откуда",
+        "почему", "зачем", "отчего", "сколько", "чей", "чья", "чьё", "чьи"]).union(koeTails.filter { $0.hasPrefix("как") })
+    static let anyAfter: Set<String> = toAfter.union(koeTails)
+    static let anyAfterUk: Set<String> = budTails.union(["як", "скільки"])
+    /// After these words "что то" is a conjunction and a pronoun: "думаю, что то решение".
+    static let sayVerbs: Set<String> = ["думаю", "думаешь", "думает", "знаю", "знаешь", "знает", "кажется", "понимаю", "понял", "поняла",
+        "считаю", "считаешь", "вижу", "видно", "уверен", "уверена", "говорят", "говорит", "говорил", "сказал", "сказала", "сказали",
+        "значит", "понятно", "потому", "так", "пишет", "пишут", "написал", "заметил", "помню", "верно", "ясно", "жаль", "рад", "то", "тем", "того", "том", "тому"]
+
+    /// The last two words belong together with a hyphen: "кое что" -> "кое-что", "кто нибудь" -> "кто-нибудь".
+    private func hyphenJoin() -> Bool {
+        let ws = words()
+        guard ws.count >= 2, let l = lang(of: ws[ws.count - 1]), l == "ru" || l == "uk" else { return false }
+        let lastR = ws[ws.count - 1], prevR = ws[ws.count - 2]
+        guard lastR.lowerBound == prevR.upperBound + 1 else { return false }
+        let rawPrev = text(prevR), rawLast = text(lastR)
+        let last = Engine.core(rawLast).lowercased()
+        guard rawLast.lowercased().hasPrefix(last), rawLast.count == lastR.count, !last.isEmpty else { return false }
+        let prev = rawPrev.lowercased()
+        guard prev.allSatisfy({ $0.isLetter }) else { return false }
+        var yes = Engine.hyphenHeads[l]?[prev]?.contains(last) ?? false
+        if !yes, l == "ru", ["нибудь", "либо"].contains(last) { yes = Engine.anyAfter.contains(prev) }
+        if !yes, l == "uk", last == "небудь" { yes = Engine.anyAfterUk.contains(prev) }
+        // "по русски", "по українськи"
+        if !yes, prev == "по", last.count >= 6, l == "ru" ? (last.hasSuffix("ски") || last.hasSuffix("цки")) : (last.hasSuffix("ськи") || last.hasSuffix("цьки")) { yes = true }
+        // "что" may already have our comma before it: "сделай, что нибудь" -> "сделай что-нибудь"
+        let ours = prevR.lowerBound >= 2 && keys[prevR.lowerBound - 1].isSpace && keys[prevR.lowerBound - 2].shown == ","
+        if !yes, l == "ru", last == "то", rawLast.count == 2, Engine.toAfter.contains(prev) {
+            yes = true
+            if prev == "что" || prev == "как" {
+                // the phrase may have been cut by a fix: then the word before is the last but two we remember
+                let past = fresh.dropLast(2).last?.word ?? ""
+                let before = ws.count >= 3 ? Engine.core(text(ws[ws.count - 3])).lowercased() : past
+                let typedComma = ws.count >= 3 && !ours && text(ws[ws.count - 3]).hasSuffix(",")
+                yes = !Engine.sayVerbs.contains(before) && !typedComma
+            }
+        }
+        guard yes else { return false }
+        let from = ours && (prev == "что" || prev == "що" || prev == "чего") ? prevR.lowerBound - 2 : prevR.upperBound
+        let old = text(from..<keys.count)
+        if from < prevR.upperBound { keys.remove(at: prevR.lowerBound - 2) }
+        let gap = from < prevR.upperBound ? prevR.upperBound - 1 : prevR.upperBound
+        keys[gap] = signKey("-", layoutID: keys[gap - 1].layoutID)
+        Typist.replace(deleting: old.count, with: text(from..<keys.count))
+        return true
+    }
+
     /// Shortenings that end in a period inside a sentence.
     static let shortenings: Set<String> = ["напр", "англ", "укр", "рус", "тыс", "тис", "млн", "млрд", "грн", "руб", "долл", "стр",
                                            "рис", "табл", "див", "ул", "вул", "просп", "обл", "проф", "акад", "доц", "ред", "изд",
@@ -1203,11 +1409,13 @@ extension Engine {
                 return true
             }
         }
+        if hyphenJoin() { return true }
         // a comma before "що", "але", "чтобы"...: "знаю що" -> "знаю, що"
         if ws.count >= 2, let l = lang(of: last), let set = Engine.commaBefore[l] {
             let w = text(last), prevR = ws[ws.count - 2], prev = text(prevR)
             if set.contains(w), let pc = prev.last, pc.isLetter, Engine.cyrillic(prev), Engine.cyrillic(w),
                !(Engine.noCommaAfter[l]?.contains(prev.lowercased()) ?? true),
+               !(Engine.asking.contains(w) && Engine.noCommaAsk[l]?.contains(prev.lowercased()) == true),
                text(prevR.upperBound..<last.upperBound).count == last.upperBound - prevR.upperBound {
                 let tail = text(prevR.upperBound..<keys.count)
                 Typist.replace(deleting: tail.count, with: "," + tail)

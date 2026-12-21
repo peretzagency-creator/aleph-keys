@@ -1,0 +1,35 @@
+# Business, M&A, marketing and tech terms the macOS dictionary lacks (m&a, ebitda, capex, loi, saas, b2b). Same rules as names_en.txt.
+a11y aab accordion ach ada aed aeo aes afaik agentic agi ajax aml amoled aov apa api apk arppu arpu arr asap
+asn async at&t ats autoscaling avif b2b b2b2c b2c b2g backend backlink backlinks backlog bant bdd bi bim bimi
+bolt-on boolean bpm brb breadcrumb breadcrumbs breakpoint breakpoints btw burnrate buy-side buyside c2c cac
+cad cagr canonicals cap-table capex captable carve-out carveout carveouts ccpa cdd cdk cdn cdp ceo cfa cfo
+changelog changeset chatbot chatbots cherrypick chf chro cicd cif cim cio ciso cli clienteling cls cmo cms cnc
+cny codebase codebases commits composer containerized coo cors cpa cpc cpi cpl cpm cpo cpu cpv crm cro cron
+crontab cross-sell crosssell csat csr csrf css csv cta cto ctr cuda cve cvss cx d&o d2c daas daemon dap
+data-room dataroom datarooms dau dayparting dcf ddd ddos ddp debounce deliverable deliverables devops
+devsecops diy dkim dlc dmarc dmca dmg dmp dns docx dofollow dom dotfiles downsell dropdown dropdowns dropship
+dropshipping dsp dss dwh dx e-commerce e2e ean earn-out earnout earnouts ebit ebitda ebitdar ebt ec2 ecommerce
+edi eeat ein elt embeddings enum enums env eod eow erp es6 esg esim eta etl eula eur evals evp exe exw f&i f2f
+faang faq favicon fcp fdd fid fine-tuning finetuning fps freemium frontend ftp fulfilment fullstack fyi g&a
+ga4 gaap gbp gdpr geotargeting gguf gif git glassmorphism gmbh gmv gps gpt gpt4 gpt5 gpu graphql greenfield
+grpc grr gsc gtin gtm gui guid h&m h1 h2 h3 h4 h5 h6 hdd hdmi hdr hipaa holdback hostname hotfix hotfixes
+hreflang hrm html http http2 http3 https i18n iaas iac iban icp ide idempotency idempotent idk ifrs imap imei
+imho imo inc indemnification influencer influencers infosec inp iot ipa ipo ips ipx irr iso iso27001 isr jpeg
+jpg jpy json jtbd jwt k8s kanban kerning kpi kyb kyc l10n lazyload lcp ldd lidar linkbuilding linting llc llm
+llp lmao lms localhost loi lol longtail lookback lookbook lookbooks lora ltd lte ltm ltpo ltv m&a m1 m2 m3 m4
+m5 marketplaces mau mba mcp md megamenu memoization metatag metatags mfa microcopy microservice microservices
+minified minify mlp mmo moic monolith monorepo moodboard moodboards moq mov mp3 mp4 mpn mql mrp mrr msa
+multimodal mvc mvp nameserver nameservers nda ndr nearshoring neumorphism nfc nist nlp nofollow noindex npm
+nps npu npv npx nrr nullable nvme nwc o&m o2o oauth oauth2 ocr odm oem offboarding oidc okr oled omg
+omnichannel oms ooo opex orm outstaffing owasp p&l p2p paas parallax pari passkey passkeys passu pci pdf
+pentest pentesting phd php8 pim pip playbook playbooks plc pln png pnpm poc polyfill polyfills pop3 popup
+popups pos post-money postmoney postmortem ppc pptx pre-money pre-seed prefetch premoney prerender preseed
+prompts psd pullrequest pwa q&a q1 q2 q3 q4 qa qled qoe r&d r&w raci ransomware rar ratelimit rce regex
+remarketing retargeting retries retros rfi rfid rfp rfq rma roa roas rofl roi roic roll-up rollup rollups romi
+rpg rsa rss rtb runbook runbooks rwi s&m s&p s3 saas sal saml sandbagging sandboxed sarl scada schema schemas
+scm scrollytelling scss sde sdet sdk sell-side sellside sem seo sepa serp serverless sftp sga sha sharding
+sitemap sitemaps sku sla slo smm smtp soc soc2 som sor spac spf sql sqli ssd ssg ssh ssl ssn sso ssp ssr
+standup storyboard storypoints styleguide svg svp swot tba tbc tbd tbt tcp tdd term-sheet termsheet timeboxing
+tls tms toml tos totp tpu transpile tsa ttfb ttm tuck-in uah uat udp ugc ui upc upsert usb usb3 usd usp utf8
+uuid uvp ux vdr vin vip vlog vlogs vp vpat vpn vps wacc waf wau wcag web3 webhook webhooks webm webp websocket
+white-label whitelabel whitespace wifi wip wms workflows xhtml xls xlsx xml xss yaml ymyl

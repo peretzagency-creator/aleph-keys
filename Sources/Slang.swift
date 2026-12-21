@@ -25,8 +25,6 @@ enum Slang {
         for lang in ["ru", "uk", "en"] {
             if let url = Bundle.main.url(forResource: "slang_\(lang)", withExtension: "txt") { out[lang] = read(url) }
         }
-        // brands and product names (asus, benq, msi): English words, never typos (1.1.7)
-        if let url = Bundle.main.url(forResource: "brands_en", withExtension: "txt") { out["en", default: []].formUnion(read(url)) }
         return out
     }()
 
@@ -56,8 +54,26 @@ enum Slang {
 
     static func has(_ w: String, lang: String) -> Bool {
         let l = w.lowercased()
-        return (words[lang]?.contains(l) ?? false) || userWords().contains(l) || Profanity.has(l, lang: lang)
+        return (words[lang]?.contains(l) ?? false) || Names.has(l, lang: lang) || userWords().contains(l) || Profanity.has(l, lang: lang)
     }
+}
+
+/// Brands, products and business terms (1.1.8: "chanel" became "channel", "capex" "apex", "kfc" typed in a Russian
+/// phrase "лас"): real words, left as typed and turned back from the wrong layout, but never offered as the correction
+/// of another word ("chanal" is "channel"). Resources/names_en.txt, terms_en.txt, names_ru.txt, names_uk.txt.
+enum Names {
+    static let words: [String: Set<String>] = {
+        var out: [String: Set<String>] = [:]
+        for (lang, files) in ["en": ["names_en", "terms_en"], "ru": ["names_ru"], "uk": ["names_uk"]] {
+            for f in files {
+                if let url = Bundle.main.url(forResource: f, withExtension: "txt") { out[lang, default: []].formUnion(Slang.read(url)) }
+            }
+        }
+        return out
+    }()
+    static func has(_ lower: String, lang: String) -> Bool { words[lang]?.contains(lower) ?? false }
+    /// Terms with a sign or a digit in them: "m&a", "p&l", "b2b", "ga4".
+    static let signed: Set<String> = (words["en"] ?? []).filter { w in w.contains { !$0.isLetter } && w.contains { $0.isLetter } }
 }
 
 /// Word lists for the languages the macOS spell checker cannot check (it accepts any Hebrew, Greek

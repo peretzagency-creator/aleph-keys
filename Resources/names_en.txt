@@ -1,0 +1,77 @@
+# Brands and product names in Latin letters. Never typo-fixed, never taken for a word of another layout; typed on a
+# Cyrillic layout by mistake they come back as the brand. Lower case.
+abbvie absolut accenture accor acer activecampaign activision acura adata adidas adyen aeg afterpay ahrefs
+airbnb airpods airtable airtag akamai akeneo akrapovic aleph alfaromeo algolia alienware aliexpress allianz
+allo almalinux amazon amd amex andreessen anker ansarada ansible anthropic aoc aorus apache applepay appsflyer
+archicad archlinux ariston arket armani asana asics asos asrock aston astrazeneca astro asus atlasconcorde
+audemars audi audiotechnica autocad avene aws awwwards axa babyrabby bacardi badoo bain balenciaga balmain
+balsamiq bamboohr barclays basecamp baseus bayer bcg behance behringer beko belkin benjamin benq bentley
+berkshire berluti bershka bestbuy beyerdynamic bigcommerce bigquery bilstein binance binotel bioderma
+birkenstock bitbucket bitrix bizbuysell blackrock blackstone blackview blahnik blancpain blender bloomberg
+bluehost bluesky blum bmw boch boox bosch bose bottega boucheron braintree braun breguet breitling brembo
+brevo bridgestone brioni brunello buccellati budweiser bugatti buick bulgari burberry burgerking bvlgari bybit
+byd cadillac cakephp calendly callrail calvin canon canva caparol capgemini capterra carlsberg carlyle carta
+cartier casio cassandra cbre celine centos cerave cerebras cerrutti cersanit chanel chatgpt chaumet chery
+chevrolet chopard chromium chrysler cinema4d circleci cisco citi citroen claude clickhouse clickup clinique
+cloudflare cloudlinux cloudways cocacola codecov codeigniter coinbase colab colliers comcast confluence
+constantin contabo contentful continental converse copilot cordova coreldraw coros corsair cos costco couchdb
+crocs cropp crucial crunchbase cubot cucinelli cupra cushman customerio dacia daewoo daf dailymotion dalle
+damiani danone darnitsa databricks datadog datasite davidson davinci davines dealroom debian deel deepseek
+deezer deloitte delonghi deno denon descript designrush dezzign dhl digitalocean dior directus discord divi
+django dji djinni docker docsend docusign doogee doordash dota dreame dribbble dropbox drupal ducati
+duckduckgo dulux duravit dutti dynadot dynamodb dyson ebay ecco ecovacs egger eizo elasticsearch electrolux
+elementor elevenlabs eleventy elgato emacs enscape envoyer epam epicentr epicentrk epicgames epson epyc
+esbuild eslint esputnik ethereum etsy evernote evga excalidraw expedia exynos ey fairmont fanta farfetch
+farmak fastapi fastify fastly fedex fendi ferrari ferrero figjam figma firebase firefox firmex fitbit fiverr
+flickr flippa focusrite fondy forbes forrester fortnite freelancer freshdesk freshworks fujifilm gaggenau
+gandi gant garmin garnier gartner gatsby gcp geberit geely geforce gemini genesis geox getresponse gigabyte
+gillette gitea github gitlab givenchy glassdoor globallogic glovo gmail gmc godaddy godot golang goldman
+goodfirms goodyear googlepay gopro gorenje goyard grafana graff grohe grok groq gsap gtx gucci guerlain
+guinness gutenberg hafele hankook hansgrohe hapi haproxy haribo harley harman hasbro hasselblad haval heineken
+hennessy hermes heroku hettich hetzner heuer heygen hilfiger hilton hisense homepod honda honor hootsuite
+hoover horowitz hostinger hostiq hostpro hotjar houdini hp hpe hsbc huawei hublot hubspot huggingface hugo
+huion hyatt hyperx hyundai ideapad ifttt iiyama ikea imac indesign indesit infiniti infinix influxdb infosys
+inno3d insta360 instacart instagram instapage intel intellij intercom intralinks invision ipad ipados iphone
+irobot isuzu iterm iveco iwc jaeger jaguar jameson javascript jbl jeep jekyll jenkins jetbrains jira jivosite
+jll joomla jpmorgan jquery jupyter jura jvc jysk kafka kaggle kamaz kamoka karcher kardon kasta kawasaki
+keenetic kempinski kenwood keras kerastase keychron keycrm kfc kia kibana kidstaff kindle kingston kinsta
+kitchenaid kiton kkr klarna klaviyo klein kling klipsch knauf koa kobo kohler kohls kotlin kpmg kraken
+kronospan krups ktm kubernetes kumho kyivstar kyocera lacoste lada laduchi lamborghini lancome landrover
+langchain larastan laravel laufen lavazza lavshash leadpages lecoultre legion lego leica lenis lenovo levis
+lexus lg liebherr lifecell lightroom lincoln lindt linkedin linode linux liqpay litespeed livewire llamaindex
+loewe logitech logstash longines loreal loropiana lottie louboutin lululemon lumen lumion luxoft lyft macbook
+macos macys magento mailchimp mailgun manolo marantz marazzi mariadb marriott marshall martin maserati massimo
+mastercard mastodon matomo mattel mattermost maybelline mazda mcdonalds mclaren mediatek medpresso meest
+meilisearch memcached mercedes merck messika metabase metamask michelin microsoft midjourney miele mikimoto
+mikrotik milka milvus minecraft miro mistral mitsubishi mixpanel moderna moncler monday mongodb monobank
+montblanc moore morgan motorola moulinex moyo moz msi mssql mysql n8n namecheap nats neo4j neovim nescafe
+nespresso nestjs netflix netgear netlify netsuite newrelic nextjs nginx ngrok ngrx nielsen nike nikon nintendo
+nio nissan nivea noctua nodejs nokia nokian nordstrom notion novaposhta novartis numpy nuphy nutella nuxt
+nvidia nzxt ocstore odoo olaplex ollama olufsen olvi olx olympus oneplus onesignal onkyo opel openai opencart
+opensearch oppo opsgenie optimizely oralb oreo orocommerce orocrm oschadbank oura ovh ozon pagerduty palantir
+palit panasonic pandadoc panerai patagonia patek payoneer paypal pentax pepsi peretz peugeot pfizer pgvector
+philippe philips photoshop phpstan phpstorm phpunit piaget piguet pimcore pinecone pinia pinterest pipedrive
+pirelli pitchbook planetscale planoly playstation plerdy poco podman pomellato porcelanosa porkbun porsche
+postgres postgresql postman postmark powerbi powershell prada prestashop primark prisma privatbank procreate
+producthunt prometheus protopie pullbear puma pumb pwc pycharm pytorch qdrant qnap qt quadro qualcomm
+quickbooks quora qwen qwik rabbitmq radeon radisson raiffeisen razer reactnative realme redbull reddit redis
+redken redmi reebok renault replit retailcrm reuters revit revolut ricoh ringostat ritz rivian roblox roborock
+roca roccat roche rocketchat rockwool rog rolex rollup roshen rowenta royce rozetka rtx rustlang rxjs ryzen
+sadolin saeco salesforce samsung sandisk sanofi satechi sberbank scania schoeffel schwarzkopf scipy
+screamingfrog seagate seiko semrush sendgrid sendpulse sennheiser sensualia sephora sequelize serpstat
+servicenow shein sheraton shopify shopware shtayer shure siemens similarweb sinsay siri siteground sitniks
+sketchup skoda skype slack smartsheet smeg snapchat snapdragon socialinsider softbank softserve solana solidjs
+sonarqube sonos sony sora sortlist soundcloud sourceforge splunk spotify sqlite ssangyong stanley starlink
+statista statuspage steelseries stradivarius strapi stripe subaru substack suno supabase suunto suzuki svelte
+sveltekit swarovski swiftui sylius symfony synology synthesia tailwind tamron tasaki tauri tawk tcl tcs
+techcrunch techstars tecno tefal telegram temu tensorflow terraform tesla teva thinkpad threadripper threejs
+tiffany tikkurila tiktok tilda tinkoff tissot tmobile tmux todoist toptal toshiba toyota tplink traefik travis
+trello trichocosmetics tripadvisor trustpilot tudor tuf turso tvos twilio twinmotion twix typeorm typesense
+typo3 uber ubersuggest ubiquiti ubisoft ubuntu ugreen uikit ukravto ukrposhta ukrsibbank ulefone unbounce
+unifi uniqlo unisender unix ups upstash upwork usps vacheron valentino valorant veneta vercel verizon versace
+vespa viber vichy viewsonic villeroy vimeo visionos vite vivaldi vivo vivobook vodafone volkswagen volvo
+vonage vray vscode vue vuex vuitton vultr vwo wacom wakefield walmart watchos wayfair wayforpay weaviate webex
+webflow webgl webgpu webpack webstorm wechat wella whatsapp wikipedia wildberries wilkins windsurf wipro
+wireshark wix woocommerce wordpress workato wpengine wrike xbox xcode xeon xero xiaomi xing xpeng xppen yahoo
+yamaha yandex ycombinator yii yoga youtube yurman zadarma zalando zanussi zapier zara zbrush zeekr zegna zeiss
+zenbook zend zendesk zenith zeplin zoho zotac zsh zurich zyxel

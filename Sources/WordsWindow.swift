@@ -216,7 +216,7 @@ final class WordsWindow: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTa
         mine = (demo ?? Array(Slang.read(Slang.userFile, keepCase: true)))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let marks = ["uk": "UA", "ru": "RU", "en": "EN"]
-        builtIn = ["uk", "ru", "en"].flatMap { lang in (Slang.words[lang] ?? []).map { ($0, marks[lang]!) } }
+        builtIn = ["uk", "ru", "en"].flatMap { lang in (Slang.words[lang] ?? []).union(Names.words[lang] ?? []).map { ($0, marks[lang]!) } }
             .sorted { $0.word.localizedStandardCompare($1.word) == .orderedAscending }
     }
 
